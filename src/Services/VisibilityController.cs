@@ -18,6 +18,12 @@ public interface IVisibilityTarget
     bool TryGetVisible(out bool visible);
 }
 
+/// <summary>隐藏期间需要定期维持的附加系统状态（例如任务栏隐藏时的底部工作区扩展）。</summary>
+internal interface IHiddenStateMaintainer
+{
+    void MaintainHidden();
+}
+
 /// <summary>桌面图标目标（委托 <see cref="DesktopIconService"/>）。</summary>
 public sealed class DesktopIconTarget : IVisibilityTarget
 {
@@ -27,7 +33,7 @@ public sealed class DesktopIconTarget : IVisibilityTarget
 }
 
 /// <summary>任务栏目标（委托 <see cref="TaskbarService"/>）。</summary>
-public sealed class TaskbarTarget : IVisibilityTarget
+public sealed class TaskbarTarget : IVisibilityTarget, IHiddenStateMaintainer
 {
     public string DisplayName => "任务栏";
     private readonly TaskbarWorkArea? _area;
@@ -48,6 +54,7 @@ public sealed class TaskbarTarget : IVisibilityTarget
         return true;
     }
     public bool TryGetVisible(out bool visible) => TaskbarService.TryGetVisible(out visible);
+    void IHiddenStateMaintainer.MaintainHidden() => _area?.EnsureReleased();
 }
 
 /// <summary>
@@ -214,6 +221,10 @@ public class VisibilityController
             {
                 LogService.Warn("重新隐藏" + _target.DisplayName + "失败：" + error);
             }
+        }
+        else if (_target is IHiddenStateMaintainer maintainer)
+        {
+            maintainer.MaintainHidden();
         }
     }
 

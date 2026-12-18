@@ -51,18 +51,39 @@ internal sealed class TaskbarWorkArea
         return true;
     }
 
-    internal void Release()
+    internal static bool NeedsAreaRecord(string[] existingLines, string areaLine)
+    {
+        for (int i = existingLines.Length - 1; i >= 0; i--)
+        {
+            if (existingLines[i].StartsWith("area=", StringComparison.Ordinal))
+                return !string.Equals(existingLines[i].Trim(), areaLine, StringComparison.Ordinal);
+        }
+        return true;
+    }
+
+    internal void Release() => ReleaseCore(isMaintain: false);
+
+    /// <summary>运行期轻量维持：仅当工作区被全屏游戏/锁屏/系统布局重新扣回底边时，重新释放并铺满最大化窗口。</summary>
+    internal void EnsureReleased() => ReleaseCore(isMaintain: true);
+
+    private void ReleaseCore(bool isMaintain)
     {
         try
         {
             var screen = Screen;
+            if (!Read(out var work)) return;
+            // 快速路径：工作区已贴合屏幕底边，直接跳过，避免定时轮询产生多余开销。
+            if (work.Bottom >= screen.Bottom) return;
             if (!TaskbarService.TryFindTaskbar(out var hwnd) || !GetWindowRect(hwnd, out var tray) ||
-                !Read(out var work) || !TryExpand(work, tray, screen, out var full)) return;
+                !TryExpand(work, tray, screen, out var full)) return;
             // 将恢复坐标和已有的任务栏恢复记录绑定。记录不可写时保留原工作区。
             if (!File.Exists(_flag)) return;
-            File.AppendAllText(_flag, $"area={work},{screen.Right},{screen.Bottom}" + Environment.NewLine);
+            string areaLine = $"area={work},{screen.Right},{screen.Bottom}";
+            string[] existing = File.ReadAllLines(_flag);
+            if (NeedsAreaRecord(existing, areaLine))
+                File.AppendAllText(_flag, areaLine + Environment.NewLine);
             if (!Apply(work, full)) LogService.Warn("Windows 未确认工作区扩展");
-            else LogService.Info($"任务栏工作区 {work} -> {full}");
+            else LogService.Info((isMaintain ? "检测到工作区被系统重置，已重新释放 " : "任务栏工作区 ") + $"{work} -> {full}");
         }
         catch (Exception ex) { LogService.Warn("保留系统工作区 " + ex.Message); }
     }

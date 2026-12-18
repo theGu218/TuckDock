@@ -946,6 +946,7 @@ internal static class TestRunner
         Run("p10 CollectedShortcutMap_RoundTrip", CollectedShortcutMapRoundTrip);
         Run("p10 WatchDesktop_SettingsRoundTrip", WatchDesktopSettingsRoundTrip);
         Run("v1.2.0 ArchiveGuard_ProtectsInstalledExeAndProtectedDirs", ArchiveGuardProtectsInstalledExeAndProtectedDirs);
+        Run("v1.2.1 WorkArea_MaintainHiddenAndDedupFlag", WorkAreaMaintainHiddenAndDedupFlag);
 
         Console.WriteLine();
         Console.WriteLine($"PASSED: {_passed}  FAILED: {_failed}");
@@ -2384,5 +2385,54 @@ internal static class TestRunner
                 "普通桌面文档允许归档");
         }
         finally { Cleanup(root); }
+    }
+
+    private sealed class MaintainableFakeTarget : IVisibilityTarget, IHiddenStateMaintainer
+    {
+        public string DisplayName => "模拟任务栏";
+        public bool Visible = true;
+        public int MaintainCount;
+        public bool TryGetVisible(out bool visible) { visible = Visible; return true; }
+        public bool TrySetVisible(bool visible, out string error) { Visible = visible; error = ""; return true; }
+        void IHiddenStateMaintainer.MaintainHidden() => MaintainCount++;
+    }
+
+    private static void WorkAreaMaintainHiddenAndDedupFlag()
+    {
+        // 1. 标记文件重复 area= 去重
+        string same = "area=0,0,2560,1368,2560,1440";
+        Assert(TaskbarWorkArea.NeedsAreaRecord(new[] { "pid=1", "time=2026" }, same), "无 area 记录时应写入");
+        Assert(!TaskbarWorkArea.NeedsAreaRecord(new[] { "pid=1", same }, same), "已有相同 area 记录时不得重复追加");
+        Assert(TaskbarWorkArea.NeedsAreaRecord(new[] { "pid=1", "area=0,0,1920,1040,1920,1080" }, same), "分辨率变化时应记录新 area");
+
+        // 2. VisibilityController 仅在接管隐藏且目标仍不可见时触发 MaintainHidden
+        string dir = NewTempDir();
+        try
+        {
+            var target = new MaintainableFakeTarget();
+            var ctrl = new VisibilityController(dir, "taskbar-hidden.flag", target);
+
+            // 未接管（可见或外部隐藏）：不得调用 MaintainHidden
+            ctrl.SyncToDesired();
+            target.Visible = false;
+            ctrl.SyncToDesired();
+            Assert(target.MaintainCount == 0, "未接管外部隐藏时不得触碰工作区");
+
+            // 恢复可见后由 TuckDock 主动隐藏接管
+            target.Visible = true;
+            Assert(ctrl.SetVisible(false, out _), "接管隐藏成功");
+            Assert(target.MaintainCount == 0, "首次隐藏不走 MaintainHidden");
+
+            // 隐藏期间定时同步：目标仍隐藏 -> 调用 MaintainHidden 校验/恢复工作区
+            ctrl.SyncToDesired();
+            ctrl.SyncToDesired();
+            Assert(target.MaintainCount == 2, "接管隐藏且窗口仍不可见时，定时同步应调用 MaintainHidden");
+
+            // 外部把任务栏重新显示 -> 走重新隐藏路径而非 MaintainHidden
+            target.Visible = true;
+            ctrl.SyncToDesired();
+            Assert(!target.Visible && target.MaintainCount == 2, "任务栏被外部显示时走重新隐藏分支");
+        }
+        finally { Cleanup(dir); }
     }
 }
