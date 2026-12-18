@@ -49,6 +49,12 @@ public class Probe {
     Wait-Messages 350
     if([IO.File]::ReadAllText($marker) -ne '1'){throw 'duplicate process'}
     'PASS repeated requests start one process'
+    $launched = Get-CimInstance Win32_Process -Filter "Name='TuckDockLaunchProbe.exe'" | Select-Object -First 1
+    $explorers = @(Get-Process explorer -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Id)
+    if(!$launched -or ($explorers -notcontains [int]$launched.ParentProcessId)){
+        throw ("expected explorer parent, got pid=$($launched.ParentProcessId) (self=$PID, explorers=$($explorers -join ','))")
+    }
+    "PASS launched process detaches to explorer.exe (parent=$($launched.ParentProcessId), self=$PID)"
     $mode=$asm.GetType('TuckDock.Services.LaunchMode')
     $dock.Settings.GetType().GetMethod('SetLaunchMode',$flags).Invoke($dock.Settings,@($helper.PSObject.BaseObject,[Enum]::Parse($mode,'Reuse')))
     Wait-Messages 6800
