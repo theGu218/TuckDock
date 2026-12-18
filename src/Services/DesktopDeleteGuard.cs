@@ -127,4 +127,22 @@ internal static class DesktopDeleteGuard
         if (!File.Exists(target) && !Directory.Exists(target)) return false;
         return !IsProtectedPath(target, appDirectory, extraProtected);
     }
+
+    /// <summary>
+    /// 拖放归档到真实目录的来源安全保护：
+    /// 禁止移走受保护目录（系统/用户关键/程序目录等），也禁止把非桌面位置的 .exe 程序本体
+    /// （如安装目录里的可执行文件）物理移进其他文件夹，避免误拖合并分组时弄坏已安装软件。
+    /// </summary>
+    internal static bool CanArchiveSource(string? path, bool isDirectory, string? desktopDirectory = null, string? appDirectory = null)
+    {
+        string? full = NormalizePath(path);
+        if (full == null) return false;
+        string desktop = desktopDirectory ?? Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+        if (IsSameOrAncestor(full, desktop) || IsProtectedPath(full, appDirectory)) return false;
+        if (!isDirectory && string.Equals(Path.GetExtension(full), ".exe", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!IsDirectChild(full, desktop)) return false;
+        }
+        return true;
+    }
 }

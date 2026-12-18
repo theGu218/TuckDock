@@ -191,6 +191,7 @@ public partial class DockWindow
         if (!fromDir && !File.Exists(from)) return false;
         string fullDir = Path.GetFullPath(dir).TrimEnd('\\');
         string fullFrom = Path.GetFullPath(from).TrimEnd('\\');
+        if (!DesktopDeleteGuard.CanArchiveSource(fullFrom, fromDir)) return false;
         // 已经在该目录里，或者把文件夹拖进它自己的子目录：交给原来的分组逻辑/忽略
         if (string.Equals(Path.GetDirectoryName(fullFrom), fullDir, StringComparison.OrdinalIgnoreCase)) return false;
         if (fromDir && (fullDir + "\\").StartsWith(fullFrom + "\\", StringComparison.OrdinalIgnoreCase)) return false;

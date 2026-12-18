@@ -945,6 +945,7 @@ internal static class TestRunner
         Run("p10 DeleteGuard_ProtectedPaths", DeleteGuardProtectedPaths);
         Run("p10 CollectedShortcutMap_RoundTrip", CollectedShortcutMapRoundTrip);
         Run("p10 WatchDesktop_SettingsRoundTrip", WatchDesktopSettingsRoundTrip);
+        Run("v1.2.0 ArchiveGuard_ProtectsInstalledExeAndProtectedDirs", ArchiveGuardProtectsInstalledExeAndProtectedDirs);
 
         Console.WriteLine();
         Console.WriteLine($"PASSED: {_passed}  FAILED: {_failed}");
@@ -2355,5 +2356,33 @@ internal static class TestRunner
             Assert(next.WatchFolder == "桌面新增测试", "WatchFolder 应保存并重新加载");
         }
         finally { Cleanup(dir); }
+    }
+
+    private static void ArchiveGuardProtectsInstalledExeAndProtectedDirs()
+    {
+        string root = NewTempDir();
+        try
+        {
+            string desktop = Path.Combine(root, "Desktop");
+            string install = Path.Combine(root, "Apps", "MyTool");
+            Directory.CreateDirectory(desktop);
+            Directory.CreateDirectory(install);
+            string installedExe = Path.Combine(install, "tool.exe");
+            string desktopExe = Path.Combine(desktop, "installer.exe");
+            string desktopDoc = Path.Combine(desktop, "notes.txt");
+            File.WriteAllText(installedExe, "x");
+            File.WriteAllText(desktopExe, "x");
+            File.WriteAllText(desktopDoc, "x");
+
+            Assert(!DesktopDeleteGuard.CanArchiveSource(installedExe, false, desktop, install),
+                "不得将安装目录中的 .exe 程序本体物理归档移走");
+            Assert(!DesktopDeleteGuard.CanArchiveSource(desktop, true, desktop, install),
+                "不得归档受保护的桌面目录本身");
+            Assert(DesktopDeleteGuard.CanArchiveSource(desktopExe, false, desktop, install),
+                "桌面直接子项的独立 .exe 仍可归档");
+            Assert(DesktopDeleteGuard.CanArchiveSource(desktopDoc, false, desktop, install),
+                "普通桌面文档允许归档");
+        }
+        finally { Cleanup(root); }
     }
 }
