@@ -1,5 +1,11 @@
 # 验证记录
 
+## 2026-12-19 · v1.2.2 补丁验证（Win11 24H2/25H2 + 动态壁纸原生 0x7402 桌面显隐）
+
+- **修复提交**：`2c03f7d` — [CI Run 50335993775](https://github.com/theGu218/TuckDock/actions/runs/50335993775) `success`
+- **单元测试**：`PASSED: 134  FAILED: 0`（新增 `v1.2.2 DesktopIcons_NativeToggleGuard`，验证仅在状态不一致时发原生翻转命令）
+- **实机验证**：在 Windows 11 + Wallpaper Engine 真机上实测 `SendMessageTimeout(SHELLDLL_DefView, WM_COMMAND, 0x7402)` 响应 `sent=1`，`SysListView32` 准确完成 `True -> False -> True` 切换且 `HideIcons` 还原为 `0`。
+
 ## 2026-12-18 · v1.2.1 补丁验证（工作区回弹自动维持 + explorer 外壳委托启动）
 
 - **块 1（底部工作区维持与标记去重）**：提交 `0cea664` — [CI Run 50330847991](https://github.com/theGu218/TuckDock/actions/runs/50330847991) `success`

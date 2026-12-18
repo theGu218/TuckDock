@@ -7,6 +7,12 @@
 
 ## [未发布]
 
+## [1.2.2](https://github.com/theGu218/TuckDock/releases/tag/v1.2.2) - 2026-12-19
+
+### 修复
+
+- **修复 Windows 11 24H2/25H2 配合动态壁纸（如 Wallpaper Engine）隐藏桌面图标后无法复原及桌面空白处右键失灵的问题**：改为优先向 `SHELLDLL_DefView` 发送 Windows 资源管理器原生的「显示桌面图标」切换命令（`WM_COMMAND 0x7402`，带 1 秒超时保护与状态防误翻校验），并在恢复显示时触发 `RedrawWindow` 刷新；由 `explorer.exe` 自己维护 `WS_EX_LAYERED` 分层画布，隐藏期间保留桌面右键菜单，恢复时稳定可见（仅在极少数不响应原生命令的环境回退到 `ShowWindow`）。
+
 ## [1.2.1](https://github.com/theGu218/TuckDock/releases/tag/v1.2.1) - 2026-12-18
 
 ### 修复
@@ -187,7 +193,8 @@
 
 早期开发记录保留在 Git 历史中。
 
-[未发布]: https://github.com/theGu218/TuckDock/compare/v1.2.1...HEAD
+[未发布]: https://github.com/theGu218/TuckDock/compare/v1.2.2...HEAD
+[1.2.2]: https://github.com/theGu218/TuckDock/compare/v1.2.1...v1.2.2
 [1.2.1]: https://github.com/theGu218/TuckDock/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/theGu218/TuckDock/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/theGu218/TuckDock/compare/v1.0.1...v1.1.0

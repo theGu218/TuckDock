@@ -5,7 +5,7 @@
 面向 Windows 10 / 11 的轻量化桌面悬浮应用栏（Dock）与独立状态区。  
 基于 WPF / .NET Framework 4.8 构建，**零第三方运行依赖**、绿色安全、可随时一键恢复系统桌面与任务栏。
 
-[![Release](https://img.shields.io/badge/release-v1.2.1-2563EB.svg)](https://github.com/theGu218/TuckDock/releases/tag/v1.2.1)
+[![Release](https://img.shields.io/badge/release-v1.2.2-2563EB.svg)](https://github.com/theGu218/TuckDock/releases/tag/v1.2.2)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%20%2F%2011-0078D4.svg)](#下载与安装)
 [![License](https://img.shields.io/badge/license-MIT-16A34A.svg)](LICENSE)
 
@@ -35,13 +35,13 @@
 
 ## 下载与安装
 
-**当前正式版：`v1.2.1`**（Windows 11 已实机验证，兼容 Windows 10；无需安装额外运行时，无需管理员权限）。
+**当前正式版：`v1.2.2`**（Windows 11 已实机验证，兼容 Windows 10；无需安装额外运行时，无需管理员权限）。
 
 | 发行包 | 说明 |
 | --- | --- |
-| [**TuckDock-1.2.1-portable.zip**](https://github.com/theGu218/TuckDock/releases/download/v1.2.1/TuckDock-1.2.1-portable.zip) | **免安装便携版**（推荐体验）。解压到固定目录，双击 `TuckDock.exe` 启动 |
-| [**TuckDock-1.2.1-setup.exe**](https://github.com/theGu218/TuckDock/releases/download/v1.2.1/TuckDock-1.2.1-setup.exe) | **标准安装版**。带安装/卸载向导，可按需勾选桌面快捷方式与开机自启 |
-| [**SHA256SUMS.txt**](https://github.com/theGu218/TuckDock/releases/download/v1.2.1/SHA256SUMS.txt) | 校验清单与完整说明见 [v1.2.1 发布页](https://github.com/theGu218/TuckDock/releases/tag/v1.2.1) |
+| [**TuckDock-1.2.2-portable.zip**](https://github.com/theGu218/TuckDock/releases/download/v1.2.2/TuckDock-1.2.2-portable.zip) | **免安装便携版**（推荐体验）。解压到固定目录，双击 `TuckDock.exe` 启动 |
+| [**TuckDock-1.2.2-setup.exe**](https://github.com/theGu218/TuckDock/releases/download/v1.2.2/TuckDock-1.2.2-setup.exe) | **标准安装版**。带安装/卸载向导，可按需勾选桌面快捷方式与开机自启 |
+| [**SHA256SUMS.txt**](https://github.com/theGu218/TuckDock/releases/download/v1.2.2/SHA256SUMS.txt) | 校验清单与完整说明见 [v1.2.2 发布页](https://github.com/theGu218/TuckDock/releases/tag/v1.2.2) |
 
 > **提示**：程序尚未购买商业代码签名证书，首次运行可能触发 Windows SmartScreen 提示，可通过 `SHA256SUMS.txt` 核对文件哈希或自行从源码构建。从旧版升级时，请先正常退出旧版并建议备份数据目录。
 
