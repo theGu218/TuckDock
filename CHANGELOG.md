@@ -7,6 +7,10 @@
 
 ## [未发布]
 
+## [1.2.0](https://github.com/theGu218/TuckDock/releases/tag/v1.2.0) - 2026-12-18
+
+> 感谢社区贡献者 [@benanable](https://github.com/benanable) 贡献自定义应用图标（#2）与桌面增强功能（#5）！
+
 ### 新增
 
 - **桌面自动收录**：「设置 → 桌面与任务栏 → 桌面新增收录」开启后，桌面新增/创建的文件、文件夹与快捷方式会自动加入应用中心，并显示在指定主栏文件夹（默认「桌面新增」）；桌面删除时同步清理。
@@ -19,6 +23,7 @@
 
 - 修复桌面自动收录与 Collect 收纳冲突：记录快捷方式从桌面到 `Shortcuts` 的映射，桌面缺失时先识别收纳目录，并对 `.lnk`/`.url` 延迟 500ms 复核；取消固定和发送到桌面后不会重复收录。
 - 修复 Dock 右键菜单点击其他窗口时不会自动关闭的问题。
+- 拖放归档到真实目录时补充安全护栏：禁止移走受保护目录与非桌面位置的 `.exe` 程序本体，防止误拖合并分组时移动已安装软件。
 
 ## [1.1.0](https://github.com/theGu218/TuckDock/releases/tag/v1.1.0) - 2026-12-17
 
@@ -175,7 +180,8 @@
 
 早期开发记录保留在 Git 历史中。
 
-[未发布]: https://github.com/theGu218/TuckDock/compare/v1.1.0...HEAD
+[未发布]: https://github.com/theGu218/TuckDock/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/theGu218/TuckDock/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/theGu218/TuckDock/compare/v1.0.1...v1.1.0
 [1.0.1]: https://github.com/theGu218/TuckDock/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/theGu218/TuckDock/compare/v0.2.0-preview.8...v1.0.0

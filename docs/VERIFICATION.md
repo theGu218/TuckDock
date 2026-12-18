@@ -1,5 +1,15 @@
 # 验证记录
 
+## 2026-12-18 · v1.2.0 正式版验证（社区 PR #2/#5 验收 + 归档安全护栏）
+
+- **合并提交与护栏提交**：
+  - 社区 PR #2（自定义应用图标 `src/app.ico`）+ PR #5（桌面自动收录、新建菜单、拖入真实文件夹归档、安全移到回收站、右键菜单自动关闭）：`c452a8d` — [CI Run 50203590217](https://github.com/theGu218/TuckDock/actions/runs/50203590217) `success`
+  - 拖放归档安全护栏（禁止移走受保护目录与非桌面 `.exe` 程序本体）：`9b25c64` — [CI Run 50280420761](https://github.com/theGu218/TuckDock/actions/runs/50280420761) `success`
+- **本地全量验证证据**：
+  - 单元测试：**`PASSED: 132  FAILED: 0`**（含 `DeleteGuard`、`CollectedShortcutMap`、`WatchDesktop` 与 `ArchiveGuard_ProtectsInstalledExeAndProtectedDirs`）
+  - 全部窗口 UI 探针全绿：`probe/preview.ps1` **95/95 PASS**、`probe/catalog.ps1` **25/25 PASS**、`probe/settings-modal.ps1` **15/15 PASS**、`probe/settings.ps1` **10/10 PASS**、`probe/keyclick.ps1` **3/3 PASS**
+  - Inno Setup 7（含 `SetupIconFile=src\app.ico`）试编成功，目视核对 `src/app.png` 与新版 `docs/dock-window.desktop.png` 无误。
+
 ## 2026-12-17 · v1.1.0 正式版验证（设置卡死修复 + 后台自动更新与一键升级）
 
 - **块 1（设置卡死崩溃修复）**：提交 `d5e0599` — [CI Run 50057493883](https://github.com/theGu218/TuckDock/actions/runs/50057493883) `completed / success`
