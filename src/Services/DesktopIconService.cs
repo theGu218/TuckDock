@@ -18,21 +18,39 @@ public enum StartupIntegrityAction
 /// <summary>
 /// 桌面图标显示 / 隐藏。
 ///
-/// 原理：桌面图标是 explorer 进程里 <c>Progman</c> 窗口下
-/// <c>SHELLDLL_DefView</c> 里的 <c>SysListView32</c> 子窗口，
-/// 对它调用 <c>ShowWindow</c> 即可隐藏/恢复。
-/// 不注入 explorer、不改注册表、不结束 explorer，可逆且可被系统自愈
-/// （explorer 重启后图标会自然恢复，本服务会检测并重新应用期望状态）。
+/// 原理：定位 explorer 进程里的 <c>SHELLDLL_DefView</c> 与其子窗口 <c>SysListView32</c>，
+/// 优先向 <c>SHELLDLL_DefView</c> 发送 Windows 原生「显示桌面图标」切换命令（<c>WM_COMMAND 0x7402</c>），
+/// 由 explorer 自己同步更新 Win11 24H2+ 分层画布并保持隐藏期间的桌面右键菜单可用；
+/// 仅在原生命令未生效时回退到 <c>SetWindowPos/ShowWindow</c> + 重绘。
+/// 不注入 explorer、不结束 explorer，可逆且具备三层恢复保障。
 /// </summary>
 public static class DesktopIconService
 {
     private const int SW_HIDE = 0;
     private const int SW_SHOW = 5;
+    private const uint WM_COMMAND = 0x0111;
+    private static readonly IntPtr IDM_TOGGLE_DESKTOP_ICONS = (IntPtr)0x7402;
+    private const uint SMTO_ABORTIFHUNG = 0x0002;
+    private const uint RDW_INVALIDATE = 0x0001;
+    private const uint RDW_ERASE = 0x0004;
+    private const uint RDW_ALLCHILDREN = 0x0080;
+    private const uint RDW_UPDATENOW = 0x0100;
+
+    /// <summary>判断是否需要对 SHELLDLL_DefView 发送原生 0x7402 翻转命令（仅在状态不同时翻转）。</summary>
+    internal static bool ShouldSendNativeToggle(bool currentVisible, bool desiredVisible) => currentVisible != desiredVisible;
 
     /// <summary>查找桌面图标容器（SysListView32）的窗口句柄。</summary>
     public static bool TryFindListView(out IntPtr hWnd)
     {
-        hWnd = IntPtr.Zero;
+        bool ok = TryFindDesktopWindows(out _, out hWnd);
+        return ok;
+    }
+
+    /// <summary>同时查找 SHELLDLL_DefView 与其下的 SysListView32 句柄。</summary>
+    internal static bool TryFindDesktopWindows(out IntPtr defView, out IntPtr listView)
+    {
+        defView = IntPtr.Zero;
+        listView = IntPtr.Zero;
 
         // 标准结构：Progman → SHELLDLL_DefView → SysListView32
         IntPtr progman = FindWindow("Progman", null);
@@ -44,14 +62,16 @@ public static class DesktopIconService
                 IntPtr list = FindWindowEx(view, IntPtr.Zero, "SysListView32", null);
                 if (list != IntPtr.Zero)
                 {
-                    hWnd = list;
+                    defView = view;
+                    listView = list;
                     return true;
                 }
             }
         }
 
         // 部分系统（或装了壁纸类软件）会把 SHELLDLL_DefView 挂在某个 WorkerW 下。
-        IntPtr found = IntPtr.Zero;
+        IntPtr foundView = IntPtr.Zero;
+        IntPtr foundList = IntPtr.Zero;
         EnumWindows((top, _) =>
         {
             var className = new StringBuilder(64);
@@ -70,15 +90,17 @@ public static class DesktopIconService
             IntPtr list = FindWindowEx(view, IntPtr.Zero, "SysListView32", null);
             if (list != IntPtr.Zero)
             {
-                found = list;
+                foundView = view;
+                foundList = list;
                 return false;
             }
 
             return true;
         }, IntPtr.Zero);
 
-        hWnd = found;
-        return found != IntPtr.Zero;
+        defView = foundView;
+        listView = foundList;
+        return foundList != IntPtr.Zero;
     }
 
     /// <summary>设置桌面图标可见性。</summary>
@@ -88,7 +110,7 @@ public static class DesktopIconService
     {
         error = string.Empty;
 
-        if (!TryFindListView(out IntPtr list))
+        if (!TryFindDesktopWindows(out IntPtr view, out IntPtr list))
         {
             error = "找不到桌面图标容器（SysListView32），explorer 可能未运行";
             return false;
@@ -96,29 +118,49 @@ public static class DesktopIconService
 
         int styleBefore = GetWindowLong(list, GWL_STYLE);
         bool visibleBefore = IsWindowVisible(list);
+        string mode = "已符合";
 
-        // 两种 API 都试：ShowWindow 在某些启动上下文里可能被忽略，
-        // SetWindowPos 更直接（直接改 WS_VISIBLE 样式位）。
-        SetWindowPos(
-            list,
-            IntPtr.Zero,
-            0,
-            0,
-            0,
-            0,
-            (visible ? SWP_SHOWWINDOW : SWP_HIDEWINDOW)
-                | SWP_NOMOVE
-                | SWP_NOSIZE
-                | SWP_NOZORDER
-                | SWP_NOACTIVATE);
+        if (ShouldSendNativeToggle(visibleBefore, visible))
+        {
+            // 优先使用 explorer 原生「显示桌面图标」命令：
+            // 在 Win11 24H2/25H2 + 动态壁纸（WS_EX_LAYERED SHELLDLL_DefView）下，
+            // 可正确维护合成画布并在隐藏图标时保留桌面空白处右键菜单。
+            IntPtr sent = SendMessageTimeout(view, WM_COMMAND, IDM_TOGGLE_DESKTOP_ICONS, IntPtr.Zero, SMTO_ABORTIFHUNG, 1000, out _);
+            if (sent != IntPtr.Zero && IsWindowVisible(list) == visible)
+            {
+                mode = "原生(0x7402)";
+            }
+            else
+            {
+                // 极少数外壳不响应 0x7402 时安全回退到直接切换样式位。
+                mode = "回退(ShowWindow)";
+                SetWindowPos(
+                    list,
+                    IntPtr.Zero,
+                    0,
+                    0,
+                    0,
+                    0,
+                    (visible ? SWP_SHOWWINDOW : SWP_HIDEWINDOW)
+                        | SWP_NOMOVE
+                        | SWP_NOSIZE
+                        | SWP_NOZORDER
+                        | SWP_NOACTIVATE);
+                ShowWindow(list, visible ? SW_SHOW : SW_HIDE);
+            }
+        }
 
-        ShowWindow(list, visible ? SW_SHOW : SW_HIDE);
+        if (visible)
+        {
+            // 触发 SHELLDLL_DefView 及其子控件重绘，避免动态壁纸叠加场景下图标未及时刷新。
+            RedrawWindow(view, IntPtr.Zero, IntPtr.Zero, RDW_INVALIDATE | RDW_ERASE | RDW_UPDATENOW | RDW_ALLCHILDREN);
+        }
 
         int styleAfter = GetWindowLong(list, GWL_STYLE);
         bool visibleAfter = IsWindowVisible(list);
 
         LogService.Info(
-            $"桌面图标容器 hwnd={list} 目标={(visible ? "显示" : "隐藏")} "
+            $"桌面图标容器 hwnd={list} 目标={(visible ? "显示" : "隐藏")} 方式={mode} "
             + $"styleBefore=0x{styleBefore:X8}(WS_VISIBLE={(styleBefore & WS_VISIBLE) != 0}) "
             + $"styleAfter=0x{styleAfter:X8}(WS_VISIBLE={(styleAfter & WS_VISIBLE) != 0}) "
             + $"IsWindowVisible: {visibleBefore} -> {visibleAfter}");
@@ -337,6 +379,19 @@ public static class DesktopIconService
         int cx,
         int cy,
         uint uFlags);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern IntPtr SendMessageTimeout(
+        IntPtr hWnd,
+        uint msg,
+        IntPtr wParam,
+        IntPtr lParam,
+        uint flags,
+        uint timeout,
+        out IntPtr result);
+
+    [DllImport("user32.dll")]
+    private static extern bool RedrawWindow(IntPtr hWnd, IntPtr lprcUpdate, IntPtr hrgnUpdate, uint flags);
 
     private const uint SWP_NOSIZE = 0x0001;
     private const uint SWP_NOMOVE = 0x0002;

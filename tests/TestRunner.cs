@@ -947,6 +947,7 @@ internal static class TestRunner
         Run("p10 WatchDesktop_SettingsRoundTrip", WatchDesktopSettingsRoundTrip);
         Run("v1.2.0 ArchiveGuard_ProtectsInstalledExeAndProtectedDirs", ArchiveGuardProtectsInstalledExeAndProtectedDirs);
         Run("v1.2.1 WorkArea_MaintainHiddenAndDedupFlag", WorkAreaMaintainHiddenAndDedupFlag);
+        Run("v1.2.2 DesktopIcons_NativeToggleGuard", DesktopIconsNativeToggleGuard);
 
         Console.WriteLine();
         Console.WriteLine($"PASSED: {_passed}  FAILED: {_failed}");
@@ -2434,5 +2435,17 @@ internal static class TestRunner
             Assert(!target.Visible && target.MaintainCount == 2, "任务栏被外部显示时走重新隐藏分支");
         }
         finally { Cleanup(dir); }
+    }
+
+    private static void DesktopIconsNativeToggleGuard()
+    {
+        Assert(DesktopIconService.ShouldSendNativeToggle(currentVisible: true, desiredVisible: false),
+            "当前可见且目标隐藏时应发送原生 0x7402 翻转命令");
+        Assert(DesktopIconService.ShouldSendNativeToggle(currentVisible: false, desiredVisible: true),
+            "当前隐藏且目标显示时应发送原生 0x7402 翻转命令");
+        Assert(!DesktopIconService.ShouldSendNativeToggle(currentVisible: true, desiredVisible: true),
+            "当前已可见且目标显示时绝不得重复翻转");
+        Assert(!DesktopIconService.ShouldSendNativeToggle(currentVisible: false, desiredVisible: false),
+            "当前已隐藏且目标隐藏时绝不得重复翻转");
     }
 }
