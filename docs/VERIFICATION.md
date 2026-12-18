@@ -1,5 +1,12 @@
 # 验证记录
 
+## 2026-12-18 · v1.2.1 补丁验证（工作区回弹自动维持 + explorer 外壳委托启动）
+
+- **块 1（底部工作区维持与标记去重）**：提交 `0cea664` — [CI Run 50330847991](https://github.com/theGu218/TuckDock/actions/runs/50330847991) `success`
+  - 单元测试：`PASSED: 133  FAILED: 0`（新增 `v1.2.1 WorkArea_MaintainHiddenAndDedupFlag`，覆盖接管/未接管/外部显示与 `area=` 去重）。
+- **块 2（`explorer.exe` 外壳委托启动）**：提交 `1482e1a` — [CI Run 50331414103](https://github.com/theGu218/TuckDock/actions/runs/50331414103) `success`
+  - 实机探针 `probe/launch.ps1` **4/4 PASS**：实测 `PASS launched process detaches to explorer.exe (parent=16512, self=162684)`，验证新启动进程父进程归属 `explorer.exe`。
+
 ## 2026-12-18 · v1.2.0 正式版验证（社区 PR #2/#5 验收 + 归档安全护栏）
 
 - **合并提交与护栏提交**：

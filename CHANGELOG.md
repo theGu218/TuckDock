@@ -7,6 +7,13 @@
 
 ## [未发布]
 
+## [1.2.1](https://github.com/theGu218/TuckDock/releases/tag/v1.2.1) - 2026-12-18
+
+### 修复
+
+- **修复隐藏任务栏后底部工作区被系统重置导致最大化窗口铺不满全屏的问题**：全屏游戏退出、锁屏唤醒或系统刷新布局后，即使任务栏窗口仍隐藏，Windows 也会把底部 72px 重新扣回；现由定时同步轻量维持工作区扩展并自动拉伸贴合旧底边的最大化窗口，同时去重 `taskbar-hidden.flag` 里的 `area=` 记录。
+- **修复通过 TuckDock 启动的应用在任务管理器被折叠进 TuckDock 进程组的问题**：优先通过桌面外壳 `explorer.exe`（`IShellDispatch2.ShellExecute`）委托启动应用（外壳暂不可用时无缝回退 `Process.Start`），让新启动的模拟器、游戏与软件父进程归属 `explorer.exe`，任务管理器内存统计清晰准确。
+
 ## [1.2.0](https://github.com/theGu218/TuckDock/releases/tag/v1.2.0) - 2026-12-18
 
 > 感谢社区贡献者 [@benanable](https://github.com/benanable) 贡献自定义应用图标（#2）与桌面增强功能（#5）！
@@ -180,7 +187,8 @@
 
 早期开发记录保留在 Git 历史中。
 
-[未发布]: https://github.com/theGu218/TuckDock/compare/v1.2.0...HEAD
+[未发布]: https://github.com/theGu218/TuckDock/compare/v1.2.1...HEAD
+[1.2.1]: https://github.com/theGu218/TuckDock/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/theGu218/TuckDock/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/theGu218/TuckDock/compare/v1.0.1...v1.1.0
 [1.0.1]: https://github.com/theGu218/TuckDock/compare/v1.0.0...v1.0.1
