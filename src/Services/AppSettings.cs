@@ -47,6 +47,10 @@ public class AppSettings
     public bool HideDesktop { get; set; }
     public bool HideTaskbar { get; set; }
     public bool Collect { get; set; }
+    /// <summary>桌面自动收录：桌面新增/创建的文件、文件夹、快捷方式自动进入应用中心和主栏文件夹。</summary>
+    public bool WatchDesktop { get; set; }
+    /// <summary>桌面自动收录使用的主栏文件夹名（顶层文件夹组）。</summary>
+    internal string WatchFolder { get; set; } = "桌面新增";
     public bool Status { get; set; } = true;
     public bool Running { get; set; } = true;
     internal bool AutoOverflow { get; set; } = true;
@@ -261,6 +265,11 @@ public class AppSettings
                 case "HideDesktop" when flag: HideDesktop = value == "1"; break;
                 case "HideTaskbar" when flag: HideTaskbar = value == "1"; break;
                 case "Collect" when flag: Collect = value == "1"; break;
+                case "WatchDesktop" when flag: WatchDesktop = value == "1"; break;
+                case "WatchFolder":
+                    if (value.Length is > 0 and <= 40 && value.IndexOf('\t') < 0) WatchFolder = value;
+                    else hasInvalidEntry = true;
+                    break;
                 case "Status" when flag: Status = value == "1"; break;
                 case "LaunchMode":
                     int bar = value.IndexOf('|');
@@ -357,6 +366,8 @@ public class AppSettings
             sb.AppendLine("HideDesktop=" + (HideDesktop ? "1" : "0"));
             sb.AppendLine("HideTaskbar=" + (HideTaskbar ? "1" : "0"));
             sb.AppendLine("Collect=" + (Collect ? "1" : "0"));
+            sb.AppendLine("WatchDesktop=" + (WatchDesktop ? "1" : "0"));
+            sb.AppendLine("WatchFolder=" + (string.IsNullOrWhiteSpace(WatchFolder) ? "桌面新增" : WatchFolder));
             sb.AppendLine("Status=" + (Status ? "1" : "0"));
             sb.AppendLine("Running=" + (Running ? "1" : "0"));
             sb.AppendLine("AutoOverflow=" + (AutoOverflow ? "1" : "0"));

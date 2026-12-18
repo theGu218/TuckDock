@@ -941,6 +941,10 @@ internal static class TestRunner
         Run("v1.1.0 Update_InstallKindAndAssets", UpdateInstallKindAndAssets);
         Run("v1.1.0 Update_Sha256SumsAndNotes", UpdateSha256SumsAndNotes);
         Run("v1.1.0 Update_PortableScriptEndToEnd", UpdatePortableScriptEndToEnd);
+        Run("p10 DeleteGuard_DesktopDirectChildOnly", DeleteGuardDesktopDirectChildOnly);
+        Run("p10 DeleteGuard_ProtectedPaths", DeleteGuardProtectedPaths);
+        Run("p10 CollectedShortcutMap_RoundTrip", CollectedShortcutMapRoundTrip);
+        Run("p10 WatchDesktop_SettingsRoundTrip", WatchDesktopSettingsRoundTrip);
 
         Console.WriteLine();
         Console.WriteLine($"PASSED: {_passed}  FAILED: {_failed}");
@@ -2243,5 +2247,113 @@ internal static class TestRunner
         string err = p.StandardError.ReadToEnd();
         p.WaitForExit(15000);
         if (p.ExitCode != 0) throw new InvalidOperationException("PS failed: " + err);
+    }
+
+    private static void DeleteGuardDesktopDirectChildOnly()
+    {
+        string desktop = NewTempDir();
+        string outside = NewTempDir();
+        try
+        {
+            string app = Directory.CreateDirectory(Path.Combine(desktop, "app")).FullName;
+            string file = Path.Combine(desktop, "QQ.lnk");
+            File.WriteAllText(file, "x");
+            string folder = Directory.CreateDirectory(Path.Combine(desktop, "学习")).FullName;
+            string deeper = Directory.CreateDirectory(Path.Combine(folder, "inner")).FullName;
+            string outsideFile = Path.Combine(outside, "x.txt");
+            File.WriteAllText(outsideFile, "x");
+            string traversal = Path.Combine(desktop, "..", Path.GetFileName(outside), "x.txt");
+
+            Assert(DesktopDeleteGuard.CanDelete(file, desktop, app), "桌面直接子文件可进入回收站");
+            Assert(DesktopDeleteGuard.CanDelete(folder, desktop, app), "桌面直接子文件夹可进入回收站");
+            Assert(!DesktopDeleteGuard.CanDelete(desktop, desktop, app), "桌面本身绝不显示删除");
+            Assert(!DesktopDeleteGuard.CanDelete(deeper, desktop, app), "桌面文件夹内部的内容不直接显示删除");
+            Assert(!DesktopDeleteGuard.CanDelete(outsideFile, desktop, app), "非桌面路径不显示删除");
+            Assert(!DesktopDeleteGuard.CanDelete(traversal, desktop, app), "含 .. 的路径解析后也不允许删除");
+            Assert(!DesktopDeleteGuard.CanDelete(Path.Combine(desktop, "missing"), desktop, app), "不存在的条目不显示删除");
+            Assert(!DesktopDeleteGuard.CanDelete(app, desktop, app), "程序所在目录受保护");
+            Assert(DesktopDeleteGuard.IsDirectChild(folder + "\\", desktop), "末尾斜杠应先归一化");
+            Assert(DesktopDeleteGuard.CanDelete(file.ToUpperInvariant(), desktop.ToUpperInvariant(), app),
+                "路径比较忽略大小写");
+        }
+        finally
+        {
+            Cleanup(desktop);
+            Cleanup(outside);
+        }
+    }
+
+    private static void DeleteGuardProtectedPaths()
+    {
+        string desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+        string windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+        string documents = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+
+        Assert(DesktopDeleteGuard.IsProtectedPath(desktop), "桌面根目录受保护");
+        Assert(DesktopDeleteGuard.IsProtectedPath(Path.GetDirectoryName(desktop)!), "桌面的祖先目录受保护");
+        Assert(DesktopDeleteGuard.IsProtectedPath(windows), "Windows 目录受保护");
+        Assert(DesktopDeleteGuard.IsProtectedPath(documents), "文档目录受保护");
+        Assert(DesktopDeleteGuard.IsProtectedPath(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles)),
+            "Program Files 受保护");
+        Assert(DesktopDeleteGuard.IsProtectedPath(Path.GetPathRoot(desktop)!), "盘符根目录受保护");
+        Assert(DesktopDeleteGuard.IsProtectedPath(AppDomain.CurrentDomain.BaseDirectory), "程序所在目录受保护");
+        Assert(!DesktopDeleteGuard.IsProtectedPath(Path.Combine(desktop, "__tuckdock_not_a_real_child__")),
+            "桌面直接子项不应因为父目录受保护而被整体拒绝");
+    }
+
+    private static void CollectedShortcutMapRoundTrip()
+    {
+        string data = NewTempDir();
+        string collect = NewTempDir();
+        try
+        {
+            string stored = Path.Combine(collect, "QQ (2).lnk");
+            File.WriteAllText(stored, "x");
+            string desktopPath = Path.Combine(Path.GetTempPath(), "tuckdock-desktop", "QQ.lnk");
+            var map = new CollectedShortcutMap(data);
+            map.Load();
+            Assert(map.Record(desktopPath, stored), "首次记录桌面收纳映射");
+            Assert(!map.Record(desktopPath, stored), "相同映射不重复写入");
+            map.Save();
+
+            var loaded = new CollectedShortcutMap(data);
+            loaded.Load();
+            Assert(loaded.Count == 1 && loaded.TryGetStored(desktopPath, out string mapped)
+                && string.Equals(mapped, stored, StringComparison.OrdinalIgnoreCase), "映射应持久化");
+            string? found = loaded.FindStored(desktopPath, collect);
+            Assert(found != null && string.Equals(found, stored, StringComparison.OrdinalIgnoreCase),
+                "按桌面路径能找到带序号的重名收纳文件");
+            Assert(loaded.ForgetByStored(stored) && loaded.Count == 0, "还原后应能按收纳路径清理映射");
+
+            string fallbackDesktop = Path.Combine(Path.GetTempPath(), "tuckdock-desktop", "Foo.url");
+            string fallbackStored = Path.Combine(collect, "Foo.url");
+            File.WriteAllText(fallbackStored, "x");
+            string? byName = loaded.FindStored(fallbackDesktop, collect);
+            Assert(byName != null && string.Equals(byName, fallbackStored, StringComparison.OrdinalIgnoreCase),
+                "映射丢失时应能按收纳目录同名文件兜底识别");
+            Assert(loaded.TryGetStored(fallbackDesktop, out _), "兜底识别结果应补记映射");
+            Assert(loaded.FindStored(Path.Combine(Path.GetTempPath(), "tuckdock-desktop", "notes.txt"), collect) == null,
+                "非快捷方式不会误判为 Collect 收纳");
+        }
+        finally
+        {
+            Cleanup(data);
+            Cleanup(collect);
+        }
+    }
+
+    private static void WatchDesktopSettingsRoundTrip()
+    {
+        string dir = NewTempDir();
+        try
+        {
+            var prefs = new AppSettings(dir) { WatchDesktop = true, WatchFolder = "桌面新增测试" };
+            prefs.Save();
+            var next = new AppSettings(dir);
+            next.Load();
+            Assert(next.WatchDesktop, "WatchDesktop 应保存并重新加载");
+            Assert(next.WatchFolder == "桌面新增测试", "WatchFolder 应保存并重新加载");
+        }
+        finally { Cleanup(dir); }
     }
 }

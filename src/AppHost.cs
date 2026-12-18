@@ -62,6 +62,8 @@ internal static class AppHost
 
         var window = new DockWindow(preview ? dataDir : null);
         window.Settings = settings;
+        if (!preview && !onceMode)
+            window.Loaded += (_, _) => window.ApplyDesktopWatch();
         if (!preview) app.SessionEnding += (_, _) => window.RestoreForExit();
         // 窗口和退出入口准备好后再应用。异常恢复启动、截图和短时验证均保留系统原状。
         if (!preview && !onceMode && !recovery && settings.RememberVisibility)

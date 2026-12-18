@@ -43,6 +43,11 @@ internal sealed class FolderWindow : Window
             if (!_closing && !_dock.Editing && e.LeftButton == MouseButtonState.Released) _hover.PointAt(e.GetPosition(_grid));
         };
         _grid.MouseLeave += (_, _) => _hover.Leave();
+        MouseRightButtonUp += (_, e) => {
+            if (e.Handled || _overflow || _closing) return;
+            e.Handled = true;
+            ShowCreateMenu();
+        };
         _group = group;
         Owner = dock;
         Topmost = true;
@@ -122,6 +127,17 @@ internal sealed class FolderWindow : Window
     private void OutsideClick()
     {
         if (!_dock.Editing && !_nameMenu) Dismiss();
+    }
+
+    private void ShowCreateMenu()
+    {
+        var menu = new ContextMenu();
+        var create = new MenuItem { Header = L("新建", "New") };
+        _dock.FillNewMenu(_group, create.Items);
+        menu.Items.Add(create);
+        DockWindow.Option(menu, L("打开桌面", "Open Desktop"), () =>
+            ItemLauncher.Open(new DockItem { Name = "Desktop", Path = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory) }));
+        _dock.ShowMenu(menu, _grid);
     }
 
     private bool EditingName => _name.Visibility == Visibility.Visible;

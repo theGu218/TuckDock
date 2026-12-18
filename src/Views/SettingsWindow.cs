@@ -528,6 +528,33 @@ public sealed partial class SettingsWindow : Window
         winBtn.Margin = new Thickness(10, 0, 0, 0);
         actions.Children.Add(winBtn);
         _page.Children.Add(actions);
+
+        _page.Children.Add(SettingsTheme.SectionTitle(L("桌面新增收录", "Auto-collect desktop items")));
+        var folderBox = new TextBox
+        {
+            Width = 150,
+            Style = SettingsTheme.InputStyle,
+            MaxLength = 40,
+            Text = string.IsNullOrWhiteSpace(_prefs.WatchFolder) ? "桌面新增" : _prefs.WatchFolder,
+        };
+        System.Windows.Automation.AutomationProperties.SetName(folderBox, L("收录到主栏文件夹", "Dock folder"));
+        void CommitFolder()
+        {
+            string value = string.IsNullOrWhiteSpace(folderBox.Text) ? "桌面新增" : folderBox.Text.Trim();
+            folderBox.Text = value;
+            if (value == _prefs.WatchFolder) return;
+            _dock.ChangeWatchFolder(value);
+            _prefs.WatchFolder = value;
+            Save();
+        }
+        folderBox.LostKeyboardFocus += (_, _) => CommitFolder();
+        folderBox.KeyDown += (_, e) => { if (e.Key == Key.Enter) { CommitFolder(); e.Handled = true; } };
+        _page.Children.Add(SettingsTheme.Card(
+            SwitchRow(L("自动收录桌面新项目", "Auto-collect new desktop items"),
+                L("桌面新增或创建的文件、文件夹、快捷方式自动加入应用中心，并在主栏的这个文件夹里显示；桌面删除后同步移除。",
+                  "Files, folders and shortcuts added to the desktop join the App Center and appear in this dock folder; removals sync too."),
+                _prefs.WatchDesktop, v => { _prefs.WatchDesktop = v; _dock.ApplyDesktopWatch(); }, padY: 7),
+            SettingsTheme.CardRow(L("收录到主栏文件夹", "Dock folder"), null, folderBox, padY: 7)));
     }
 
     private void BuildAboutPage()
