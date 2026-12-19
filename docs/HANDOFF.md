@@ -1,38 +1,100 @@
-# TuckDock 项目交接
+# TuckDock 项目交接文档
 
-> **2026-12-19**　TuckDock 是 Windows 主屏悬浮应用栏与独立状态区（C# 12 / WPF / .NET Framework 4.8，零运行依赖）。当前正式版为 **`v1.2.2`**，桌面图标切换升级为 `explorer.exe` 原生 `WM_COMMAND 0x7402` 优先路径并兼容 Win11 24H2/25H2 动态壁纸，全部提交 CI 全绿。
+> **交接日期**：2026-12-19  
+> **当前正式版**：**`v1.3.0`**（功能提交 `f1c99da`，Tag `v1.3.0`，全线 CI 绿灯）  
+> **技术栈**：C# 12 / WPF / `.NET Framework 4.8`（零第三方运行时依赖，AnyCPU / `Prefer32Bit=false`）  
+> **仓库目录**：`D:\deepseek_harness\desktop\tuckdock`（分支 `main`，远端 [theGu218/TuckDock](https://github.com/theGu218/TuckDock)）
 
-## 一分钟接手
+---
 
-1. 仓库位于含 `TuckDock.csproj` 和 `.git` 的 `tuckdock/` 目录，分支 `main`，远端 [theGu218/TuckDock](https://github.com/theGu218/TuckDock)。
-2. 遵循简体中文与 [开发规范](../CONTRIBUTING.md)（一个功能块 = 独立代码+测试 commit + 文档/截图 commit，每推必查 CI 绿灯）。
-3. 改交互前先读 [产品与交互约定](DESIGN.md)，找代码入口看 [源码导航](ARCHITECTURE.md)，已知缺口见 [已知问题](ISSUES.md)，路线见 [路线图](ROADMAP.md)，历史证据见 [验证记录](VERIFICATION.md)。
+## 一、一分钟接手清单
 
-## 当前已完成的核心能力（`main`）
+1. **沟通与开发规则**：全流程简体中文、先讨论后动手、小步原子提交、证据先于断言；严禁在截图中暴露用户桌面或个人隐私。完整流程见 [开发规范（CONTRIBUTING.md）](../CONTRIBUTING.md)。
+2. **先读核心文档**：
+   - 交互与产品边界：[产品与交互约定（DESIGN.md）](DESIGN.md)
+   - 代码模块定位：[源码导航（ARCHITECTURE.md）](ARCHITECTURE.md)
+   - 已知待完善项：[已知问题（ISSUES.md）](ISSUES.md) · [版本路线图（ROADMAP.md）](ROADMAP.md)
+   - 历史发布与实测证据：[更新日志（CHANGELOG.md）](../CHANGELOG.md) · [验证记录（VERIFICATION.md）](VERIFICATION.md) · [常见问题（FAQ.md）](FAQ.md)
+3. **本机当前运行环境**：
+   - 用户本机已通过标准安装版升级到 `v1.2.2`（`C:\Users\顾c\AppData\Local\Programs\TuckDock\TuckDock.exe`，开机自启已指向该路径）。
+   - 用户个人数据目录：`%APPDATA%\TuckDock`（含 `dock.txt`、`settings.txt`、`Shortcuts`、`logs\tuckdock.log`）——**任何开发、清理或测试绝不可碰该目录**。
+   - 用户日常开着 **Wallpaper Engine**（Windows 11 24H2/25H2 Raised Desktop 环境）与隐藏系统任务栏。
 
-- **主栏与溢出**：居中优先、空间不足时向左让位避开状态区；逐级先缩间距再缩图标；仍放不下时按「前台应用 > 文件夹 > 运行中 > 最近使用」优先级收进 2×2 叠放图标 `+N`（去除了分隔竖线）。
-- **自动下沉与避让**：支持「始终显示 / 自动隐藏 / 智能隐藏」，支持有窗口快收（默认 1.5s）+ 纯桌面无窗口慢收（默认 6s）；非模态设置/搜索窗仅前台激活时锁住主栏；全局坐标自动清掉悬停粘滞；兼容自绘标题栏 F11 真全屏。
-- **应用中心**：顶部「我的应用 / 全部应用」双页签 + 鼠标滚轮上下滚动；「我的应用」带 2×2 缩略图文件夹；「全部应用」只读扫描开始菜单并按 6 大用途聚合成 2×2 类别卡片，优先过滤卸载/激活/文档/FAQ 杂项、同套件只留 1 个主入口，顶部搜索按真实目标 URL/exe 跨源去重。
-- **窗口合并与多窗口预览**：识别 Chrome 等快捷方式的无害来源参数（`--source-shortcut-location=...`）以合并固定项与运行项；保留带实质功能参数快捷方式的独立性；多窗口支持悬停 DWM 缩略图与仅标题模式。
-- **设置窗口**：非模态单实例、最小化可从任意入口还原、保存失败支持托盘气泡与页内重试；零依赖手写 Win11 卡片风格、分组文案与收起/弹出档位化（精确数值收入「高级」折叠）。
-- **桌面、任务栏与原生托盘**：三层显隐保护（运行校正 + 正常退出恢复 + 异常标记恢复）；`NativeTray` 按任务栏句柄缓存复用，隐藏任务栏后点击 `∧` 稳定开关原生隐藏图标面板。
+---
 
-## 本地构建与验证命令
+## 二、版本演进与当前全部核心能力（`v1.0.0` → `v1.2.2`）
 
-仓库若继承低完整性标签，先在 PowerShell 设置 `TUCKDOCK_OUTPUT` 到普通用户可写目录，确保进程完整性级别为 `Medium`：
+| 版本 | 核心交付内容 | 关键提交 |
+| --- | --- | --- |
+| **`v1.0.0`** | 首个正式版：原生托盘 `∧` 按句柄缓存修复、双页签应用中心（滚轮/6大分类卡片/杂物净化/跨源目标去重）、全屏下沉修复与有窗快收/桌面慢收、主栏左移避让+逐级缩放+2×2叠放图标、Win11 零依赖卡片式设置、Chrome 无害来源参数合并、正式版 README 与独立 FAQ | `6288136` |
+| **`v1.0.1`** | 权限策略修正：放行 `High` 级别（仅拦截 `Low`），对比 `explorer.exe` 级别（Administrator / 关 UAC 静默放行，单独提权时托盘温和提示），补全 `app.manifest` 的 `asInvoker` | `93fcb73` → `e92a770` |
+| **`v1.1.0`** | 修复设置「关于与诊断」页复用控件导致的激活重建崩溃无响应并收敛 `Activated` 重建；新增后台自动检测更新（启动 4s + 每 12h）、四处小红点（托盘图标/状态区齿轮/设置侧栏/更新标题）、更新说明预览与应用内一键更新（带进度条、SHA-256 校验、自动区分安装版静默升级与便携版备份回滚） | `d5e0599`、`482c882` → `bf2b429` |
+| **`v1.2.0`** | 合入社区贡献者 `@benanable` 的 PR #2（专属应用图标 `src/app.ico` + `src/app.png`）与 PR #5（桌面自动收录、Dock 文件夹内右键新建、拖入真实目录归档、桌面直属项安全移到回收站、右键菜单点外关闭）；补充归档安全护栏（禁止移走受保护目录与非桌面 `.exe` 本体） | `c452a8d`、`9b25c64` → `afb3673` |
+| **`v1.2.1`** | 修复隐藏任务栏后全屏游戏/锁屏导致底部工作区被系统重置回 72px 留白的问题（`TaskbarWorkArea.EnsureReleased` 定时维持 + flag `area=` 去重）；改为优先通过 `explorer.exe` 外壳委托启动（`IShellDispatch2.ShellExecute`），避免启动的模拟器/游戏在任务管理器归组到 TuckDock 下 | `0cea664`、`1482e1a` → `8f59a5f` |
+| **`v1.2.2`** | 桌面图标显隐升级为优先向 `SHELLDLL_DefView` 发送 Windows 原生 `WM_COMMAND 0x7402`（带 1s 超时与防误翻校验 + `RedrawWindow`），解决 Win11 24H2/25H2 + Wallpaper Engine 下 `WS_EX_LAYERED` 分层画布卡死无法复原及桌面空白处右键失灵问题 | `2c03f7d` → `959318e` |
+| **`v1.3.0`** | 单窗口实时缩略图 + 悬停卡片无焦点全屏 DWM 实时预览浮层；状态栏分区域 Windows 风格右键菜单 + 齿轮改 Windows 设置并去齿轮红点；商店/MSIX 应用原生 AUMID 与同目录父子进程归并（根治 Steam/Steam++ 双图标）+ 激活兜底与管理员提权提示；可选「覆盖窗口时显示胶囊底板」开关（默认关闭，过滤 `WS_EX_TRANSPARENT` 穿透边框）；主栏应用图标右键关闭单/全部窗口 | `f1c99da` |
+
+---
+
+## 三、关键防回归红线与工程约定
+
+改代码时**务必守住**以下已踩过的坑：
+
+1. **禁止跨 `SettingsWindow.Build()` 复用 UI 控件字段**：控件实例必须每次在页构建函数里新建，状态用纯数据字段保存，否则窗口 `Activated` 重建时会触发 WPF `InvalidOperationException`（逻辑父冲突）导致程序无响应崩溃。
+2. **设置窗口「桌面与任务栏」页高度受 `probe/preview.ps1` 检查约束**：新增设置项时注意保持紧凑布局，不能破坏既有探针。
+3. **绝对不要引入第三方 UI 库或额外运行时依赖**：保持纯 `net48` 零依赖；安装版与便携版单文件分发结构不变（便携 ZIP 固定 4 文件：`TuckDock.exe`、`TuckDock.exe.config`、`README.md`、`LICENSE`）。
+4. **桌面/任务栏显隐与磁盘操作安全**：
+   - 必须通过 `VisibilityController` 三层保护；
+   - 桌面删除与归档必须经过 `DesktopDeleteGuard`（`CanDelete` / `CanArchiveSource`）；
+   - 应用启动优先走 `ItemLauncher.TryOpenViaExplorer`（`explorer.exe` 外壳委托），失败才回退 `Process.Start`。
+5. **仓库未跟踪文件勿误提交**：工作区中长期保留的两个本地脚本 `probe/import-flow.ps1`、`probe/import-real.ps1` 不要 `git add` 或删除。
+
+---
+
+## 四、本机环境与发版避坑备忘录
+
+| 项目 | 真实路径 / 避坑要点 |
+| --- | --- |
+| **.NET SDK** | 已安装 `.NET SDK 10.0.405`（PowerShell 5.1 环境，不用 `&&`/`||`） |
+| **Inno Setup 7** | 安装在 **`D:\Inno Setup 7\ISCC.exe`**（不在 `C:\Program Files`） |
+| **低完整性目录陷阱** | 仓库目录 `D:\deepseek_harness\desktop\tuckdock` 继承了 `Low Mandatory Level`。直接编到 `bin\` 或直接运行 `dist\` 下的 `setup.exe` 会报 `0x80131515` 或初始化失败（退出码 1）。**务必设置 `$env:TUCKDOCK_OUTPUT` 到 `%TEMP%` 或 `%LOCALAPPDATA%` 下**再跑构建、探针或试装，跑完清理临时目录。 |
+| **`probe/preview.ps1` 管道死锁** | 该探针**不能用 `Start-Process -RedirectStandardOutput` 重定向管道**，否则会挂死；应改为在子脚本内用 `*>` 写文件并加超时保护。 |
+| **GitHub Release 发布通道** | 本机代理环境下 `gh CLI` 偶发 TLS 超时，且 PowerShell `Invoke-RestMethod` 上传 2.5MB 安装包可能被代理断开；**最稳方案**：API 创建 Release 用 PowerShell UTF-8 JSON（`Expect100Continue = $false` + TLS 1.2，token 从 `git credential fill` 获取），**上传与回下载校验附件用系统自带 `curl.exe --http1.1`**。 |
+| **打包顺序（极重要）** | `publish.ps1` 会把 `dist\TuckDock-<ver>-*.{zip,exe}` 全部算进 `SHA256SUMS.txt`，所以**必须先编译 `installer.iss` 生成 `setup.exe`，再运行 `publish.ps1`**，这样清单才会同时包含 ZIP 和 EXE 两行。 |
+| **CI 触发与查询** | 纯文档改动不触发 CI；查询特定提交 CI 务必使用 `?head_sha=<full-sha>`，不要只看 `?per_page=3`。 |
+
+---
+
+## 五、常用本地构建、测试与发版命令
 
 ```powershell
-$env:TUCKDOCK_OUTPUT = Join-Path $env:LOCALAPPDATA 'TuckDock-work-build'
-.\build.ps1
-.\tests\run-tests.ps1
-$exe = Join-Path $env:TUCKDOCK_OUTPUT 'TuckDock.exe'
-& $exe --integrity
-powershell.exe -NoProfile -STA -File .\probe\catalog.ps1 -Exe $exe
-powershell.exe -NoProfile -STA -File .\probe\settings.ps1 -Exe $exe
-powershell.exe -NoProfile -STA -File .\probe\settings-modal.ps1 -Exe $exe
-powershell.exe -NoProfile -STA -File .\probe\keyclick.ps1 -Exe $exe
-powershell.exe -NoProfile -STA -File .\probe\preview.ps1 -Exe $exe
-.\verify.ps1
+# 1) 隔离 Medium 完整性目录编译 + 138 项单元测试
+$tmp = Join-Path $env:TEMP 'TuckDock-dev-check'
+$env:TUCKDOCK_OUTPUT = $tmp
+powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\run-tests.ps1   # 当前基准：PASSED: 138  FAILED: 0
+
+# 2) 核心窗口 UI 探针（不碰用户真实桌面与配置）
+$exe = Join-Path $tmp 'TuckDock.exe'
+& $exe --integrity                                                          # 期望：integrity=Medium
+powershell.exe -NoProfile -STA -File .\probe\settings-modal.ps1 -Exe $exe   # 15/15 PASS
+powershell.exe -NoProfile -STA -File .\probe\settings.ps1 -Exe $exe         # 10/10 PASS
+powershell.exe -NoProfile -STA -File .\probe\catalog.ps1 -Exe $exe          # 25/25 PASS
+powershell.exe -NoProfile -STA -File .\probe\launch.ps1 -Exe $exe           # 4/4 PASS（含 explorer 父进程校验）
+powershell.exe -NoProfile -STA -File .\probe\keyclick.ps1 -Exe $exe         # 3/3 PASS
+# preview.ps1（95/95 PASS）请在子脚本内重定向 *> 文件运行，避免管道阻塞
+
+# 3) 正式发版打包顺序（对齐 TuckDock.csproj 与 installer.iss 版本且 CI 绿灯后）
+& 'D:\Inno Setup 7\ISCC.exe' "/DBuildDir=$tmp" .\installer.iss
+powershell -NoProfile -ExecutionPolicy Bypass -File .\publish.ps1
 ```
 
-涉及真实任务栏/桌面的 `probe/shell.ps1` 和 `probe/visibility.ps1` 仅在退出 TuckDock 且桌面图标与任务栏均可见时手动执行。
+> 涉及真实桌面与任务栏的 `probe/shell.ps1`、`probe/visibility.ps1` 仅在用户主动退出 TuckDock 且桌面与任务栏均可见时手动执行。
+
+---
+
+## 六、后续可选迭代方向（供新窗口参考）
+
+- **真实实机补测矩阵**（见 [ISSUES.md](ISSUES.md)）：Windows 10 环境、多屏混合 DPI 缩放、真实重启/注销登录后自动隐藏与自启动旧路径修正、更多独占全屏游戏兼容性。
+- **体验打磨**：桌面自动收录 / 新建菜单（`v1.2.0` 社区功能）长期实机使用后的细节微调；首枚慢路径图标异步化与长时空闲内存观测；英文界面细节对齐。
+- **工程与分发**：评估代码签名方案减少首次运行 SmartScreen 提示；在 CI 中评估集成 Inno Setup 自动编译安装包。

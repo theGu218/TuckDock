@@ -1,5 +1,22 @@
 # 验证记录
 
+## 2026-12-19 · v1.3.0 正式版验证（单/多窗口实时全屏预览、状态栏原生菜单、通用应用归并、覆盖窗口胶囊底板与右键关窗）
+
+- **代码与测试提交**：`f1c99da` — [CI Run 50496557450](https://github.com/theGu218/TuckDock/actions/runs/50496557450) `success`
+- **单元测试**：**`PASSED: 138  FAILED: 0`**（新增 `v1.3.0 Shortcut_AumidAndAppKey`、`v1.3.0 AppWindow_SameInstallTreeAndMatching`、`v1.3.0 Backdrop_OptInAndWindowOverlap`、`v1.3.0 Avoidance_IgnoresClickThroughOverlays`）
+- **核心 UI 探针全绿**：
+  - `probe/preview.ps1`：**95/95 PASS**
+  - `probe/settings.ps1`：**10/10 PASS**
+  - `probe/settings-modal.ps1`：**15/15 PASS**
+  - `probe/catalog.ps1`：**25/25 PASS**
+  - `probe/launch.ps1`：**4/4 PASS**（含 `explorer.exe` 父进程校验）
+  - `probe/keyclick.ps1`：**3/3 PASS**
+- **专项实机验证**：
+  - 本机 Steam（`Steam.lnk → D:\steam\Steam.exe` 命中 `steamwebhelper.exe`）与 Watt Toolkit（`Watt Toolkit.lnk → aumid:4651ED44255E.47979655102CE_k6txddmbb6c52!App` 命中 `Steam++.exe`）实时归并双双命中（`SteamHits=1, WattHits=1`）。
+  - 单窗口缩略图预览 + 卡片悬停全屏 DWM 实时预览浮层开关与清理：5/5 PASS。
+  - 覆盖窗口自动胶囊底板开关（默认关闭 → 开启覆盖窗口切换磨砂胶囊并自适应工具前景色 → 过滤 QQ 屏幕共享 `WS_EX_TRANSPARENT` 穿透边框回纯桌面复原透明）：全部实测通过。
+  - 主栏右键「关闭窗口 / 关闭全部窗口（2）」独立测试窗实测：5/5 PASS。
+
 ## 2026-12-19 · v1.2.2 补丁验证（Win11 24H2/25H2 + 动态壁纸原生 0x7402 桌面显隐）
 
 - **修复提交**：`2c03f7d` — [CI Run 50335993775](https://github.com/theGu218/TuckDock/actions/runs/50335993775) `success`
