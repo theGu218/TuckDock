@@ -948,6 +948,10 @@ internal static class TestRunner
         Run("v1.2.0 ArchiveGuard_ProtectsInstalledExeAndProtectedDirs", ArchiveGuardProtectsInstalledExeAndProtectedDirs);
         Run("v1.2.1 WorkArea_MaintainHiddenAndDedupFlag", WorkAreaMaintainHiddenAndDedupFlag);
         Run("v1.2.2 DesktopIcons_NativeToggleGuard", DesktopIconsNativeToggleGuard);
+        Run("v1.3.0 Shortcut_AumidAndAppKey", ShortcutAumidAndAppKey);
+        Run("v1.3.0 AppWindow_SameInstallTreeAndMatching", AppWindowSameInstallTreeAndMatching);
+        Run("v1.3.0 Backdrop_OptInAndWindowOverlap", BackdropOptInAndWindowOverlap);
+        Run("v1.3.0 Avoidance_IgnoresClickThroughOverlays", AvoidanceIgnoresClickThroughOverlays);
 
         Console.WriteLine();
         Console.WriteLine($"PASSED: {_passed}  FAILED: {_failed}");
@@ -2447,5 +2451,117 @@ internal static class TestRunner
             "当前已可见且目标显示时绝不得重复翻转");
         Assert(!DesktopIconService.ShouldSendNativeToggle(currentVisible: false, desiredVisible: false),
             "当前已隐藏且目标隐藏时绝不得重复翻转");
+    }
+
+    private static void ShortcutAumidAndAppKey()
+    {
+        Assert(ShortcutExport.NormalizeAumid("4651ED44255E.47979655102CE_k6txddmbb6c52!App")
+            == "aumid:4651ED44255E.47979655102CE_k6txddmbb6c52!App", "纯 AUMID 应规范化为 aumid: 键");
+        Assert(ShortcutExport.NormalizeAumid(@"shell:AppsFolder\Microsoft.WindowsTerminal_8wekyb3d8bbwe!App")
+            == "aumid:Microsoft.WindowsTerminal_8wekyb3d8bbwe!App", "应剥离 shell:AppsFolder 前缀");
+        Assert(ShortcutExport.NormalizeAumid(@"::{4234d49b-0245-4df3-b780-3893943456e1}\Foo.Bar_123!App")
+            == "aumid:Foo.Bar_123!App", "应剥离 CLSID 解析前缀");
+        Assert(ShortcutExport.NormalizeAumid(@"D:\steam\steam.exe") == null, "本地路径不得误判为 AUMID");
+        Assert(ShortcutExport.NormalizeAumid(@"\\server\share\app!1.exe") == null, "UNC 路径不得误判为 AUMID");
+        Assert(ShortcutExport.NormalizeAumid("PlainName") == null, "不含叹号的名称不得误判为 AUMID");
+
+        Assert(ShortcutExport.IsAppKey(@"D:\steam\Steam.exe"), ".exe 应识别为应用键");
+        Assert(ShortcutExport.IsAppKey("aumid:Foo_123!App"), "aumid: 应识别为应用键");
+        Assert(!ShortcutExport.IsAppKey(@"C:\Users\demo\notes.txt"), "普通文档不是应用键");
+        Assert(!ShortcutExport.IsAppKey(@"C:\Users\demo\App.lnk"), "未解析的快捷方式不是应用键");
+    }
+
+    private static void AppWindowSameInstallTreeAndMatching()
+    {
+        Assert(ShortcutExport.IsSameInstallTree(@"D:\steam\steam.exe", @"D:\steam\bin\cef\cef.win64\steamwebhelper.exe"),
+            "Steam 子目录渲染进程应归并到 Steam.exe");
+        Assert(ShortcutExport.IsSameInstallTree(@"C:\Program Files\MyApp\Launcher.exe", @"C:\Program Files\MyApp\app\Worker.exe"),
+            "独立程序安装目录下的子进程应归并到主程序");
+        Assert(!ShortcutExport.IsSameInstallTree(@"C:\Program Files\VSCode\Code.exe", @"C:\Program Files\Google\Chrome\chrome.exe"),
+            "跨目录拉起的其他程序绝不得误合并");
+        Assert(!ShortcutExport.IsSameInstallTree(@"C:\Windows\explorer.exe", @"C:\Windows\notepad.exe"),
+            "系统外壳进程绝不得误合并子程序");
+        Assert(!ShortcutExport.IsSameInstallTree(@"C:\Windows\System32\cmd.exe", @"D:\steam\steam.exe"),
+            "命令行宿主绝不得误合并");
+        Assert(!ShortcutExport.IsSameInstallTree(@"D:\launcher.exe", @"D:\steam\steam.exe"),
+            "盘符根目录下的可执行文件绝不得误合并");
+        string desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+        Assert(!ShortcutExport.IsSameInstallTree(Path.Combine(desktop, "A.exe"), Path.Combine(desktop, "B.exe")),
+            "桌面公共目录中的不同程序绝不得误合并");
+
+        var parents = new Dictionary<int, int> { [300] = 200, [200] = 100, [100] = 50 };
+        var paths = new Dictionary<int, string?>
+        {
+            [50] = @"C:\Windows\explorer.exe",
+            [100] = @"D:\steam\steam.exe",
+            [200] = @"D:\steam\bin\helper.exe",
+            [300] = @"D:\steam\bin\cef\cef.win64\steamwebhelper.exe",
+        };
+        string owner = ShortcutExport.ResolveOwnerPath(300, paths[300]!,
+            pid => parents.TryGetValue(pid, out int p) ? p : 0,
+            pid => paths.TryGetValue(pid, out string? ex) ? ex : null);
+        Assert(owner.Equals(@"D:\steam\steam.exe", StringComparison.OrdinalIgnoreCase),
+            "多层同目录父子进程应归并到最高一层同树主程序：" + owner);
+
+        Assert(ShortcutExport.MatchesAppKey(@"D:\steam\Steam.exe", paths[300]!, owner, ""),
+            "Steam 窗口应匹配固定项 Steam.exe");
+        Assert(ShortcutExport.MatchesAppKey(paths[300]!, paths[300]!, owner, ""),
+            "Steam 窗口仍应匹配自身路径");
+        Assert(!ShortcutExport.MatchesAppKey(@"D:\other\app.exe", paths[300]!, owner, ""),
+            "不得匹配无关程序");
+
+        string storeExe = @"C:\Program Files\WindowsApps\4651ED44255E.47979655102CE_3.4.0.0_x64__k6txddmbb6c52\Steam++.exe";
+        string storeAumid = "4651ED44255E.47979655102CE_k6txddmbb6c52!App";
+        Assert(ShortcutExport.MatchesAppKey("aumid:4651ED44255E.47979655102CE_k6txddmbb6c52!app", storeExe, "", storeAumid),
+            "商店应用窗口应按 AUMID 匹配（忽略大小写）");
+        Assert(!ShortcutExport.MatchesAppKey("aumid:Other!App", storeExe, "", storeAumid),
+            "不同 AUMID 不得误匹配");
+    }
+
+    private static void BackdropOptInAndWindowOverlap()
+    {
+        string dir = NewTempDir();
+        try
+        {
+            var prefs = new AppSettings(dir);
+            Assert(!prefs.WindowBackdrop, "覆盖窗口胶囊底板默认必须关闭");
+
+            var offDesktop = AppSettings.ResolveBackdrop(0, false, false, false);
+            Assert(offDesktop == (0, false, false), "开关关闭且在桌面时保持原透明度");
+            var offWindow = AppSettings.ResolveBackdrop(0, false, false, true);
+            Assert(offWindow == (0, false, false), "开关关闭且覆盖窗口时仍完全保持原样");
+
+            var onDesktop = AppSettings.ResolveBackdrop(0, false, true, false);
+            Assert(onDesktop == (0, false, false), "开关开启但在纯桌面时仍尊重用户透明设置");
+            var onWindowLow = AppSettings.ResolveBackdrop(0, false, true, true);
+            Assert(onWindowLow.Alpha >= 78 && onWindowLow.Glass && onWindowLow.Enhanced,
+                "开关开启且覆盖窗口时自动叠加高辨识度磨砂胶囊");
+            var onWindowHigh = AppSettings.ResolveBackdrop(92, true, true, true);
+            Assert(onWindowHigh == (92, true, true), "用户原本不透明度高于保底值时保留更高值");
+
+            prefs.WindowBackdrop = true;
+            prefs.Save();
+            var reloaded = new AppSettings(dir);
+            reloaded.Load();
+            Assert(reloaded.WindowBackdrop, "WindowBackdrop=1 应正确持久化并读回");
+
+            reloaded.ResetAppearance();
+            Assert(!reloaded.WindowBackdrop, "恢复默认外观应关闭 WindowBackdrop");
+        }
+        finally { Cleanup(dir); }
+    }
+
+    private static void AvoidanceIgnoresClickThroughOverlays()
+    {
+        Assert(DockAvoidance.IsIgnoredOverlay(0x280028, false, 255),
+            "屏幕共享边框等 WS_EX_TRANSPARENT 穿透覆盖层不得算作遮挡窗口");
+        Assert(DockAvoidance.IsIgnoredOverlay(0x80, false, 255),
+            "WS_EX_TOOLWINDOW 工具窗不得算作遮挡窗口");
+        Assert(DockAvoidance.IsIgnoredOverlay(0x80000, true, 0),
+            "整窗 0 透明度的隐形分层窗不得算作遮挡窗口");
+        Assert(!DockAvoidance.IsIgnoredOverlay(0x80000, true, 220),
+            "正常可见的半透明/实体分层窗口应保留遮挡判定");
+        Assert(!DockAvoidance.IsIgnoredOverlay(0x200100, false, 255),
+            "普通应用窗口（如浏览器/IDE）应保留遮挡判定");
     }
 }

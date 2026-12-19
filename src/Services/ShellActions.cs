@@ -43,13 +43,16 @@ internal static class ShellActions
     [DllImport("gdi32.dll")] private static extern IntPtr CreateRoundRectRgn(int x, int y, int w, int h, int rx, int ry);
     [DllImport("gdi32.dll")] private static extern bool DeleteObject(IntPtr handle);
 
-    internal static void Glass(Window window, AppSettings settings)
+    internal static void Glass(Window window, AppSettings settings) =>
+        Glass(window, settings, settings.Alpha, settings.Glass);
+
+    internal static void Glass(Window window, AppSettings settings, int effectiveAlpha, bool effectiveGlass)
     {
         if (PresentationSource.FromVisual(window)?.CompositionTarget is not { } target || window.ActualWidth == 0) return;
         double dpi = target.TransformToDevice.M11;
         int diameter = (int)(settings.Radius * 2 * dpi);
         var blur = new Blur { Flags = 1 };
-        if (settings.Glass && settings.Alpha > 0)
+        if (effectiveGlass && effectiveAlpha > 0)
         {
             int inset = (int)Math.Round(((FrameworkElement)window.Content).Margin.Left * dpi);
             int top = (int)Math.Round(((FrameworkElement)window.Content).Margin.Top * dpi);
@@ -62,6 +65,9 @@ internal static class ShellActions
     }
 }
 
+internal enum ActivateResult { Activated, Minimized, ElevatedBlocked, Closed }
+internal enum CloseResult { Sent, ElevatedBlocked, Closed }
+
 internal sealed class AppWindow
 {
     internal IntPtr Handle;
@@ -70,12 +76,25 @@ internal sealed class AppWindow
     internal bool Live => IsWindowVisible(Handle) && GetWindowThreadProcessId(Handle, out int pid) != 0 && pid == _pid;
     [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr window, uint message, IntPtr w, IntPtr l);
 
-    internal void RequestClose()
+    internal CloseResult RequestClose()
     {
+        if (!Live) return CloseResult.Closed;
+        if (IsHigherIntegrity()) return CloseResult.ElevatedBlocked;
         const uint close = 0x0010;
-        if (Live) PostMessage(Handle, close, IntPtr.Zero, IntPtr.Zero);
+        return PostMessage(Handle, close, IntPtr.Zero, IntPtr.Zero) ? CloseResult.Sent : CloseResult.ElevatedBlocked;
     }
-    internal string Title = "", Path = "";
+    internal string Title = "", Path = "", Aumid = "", OwnerPath = "";
+    internal string CanonicalKey => !string.IsNullOrEmpty(OwnerPath) ? OwnerPath : Path;
+
+    internal bool Matches(string? key) => ShortcutExport.MatchesAppKey(key, Path, OwnerPath, Aumid);
+
+    internal IEnumerable<string> MatchKeys()
+    {
+        if (!string.IsNullOrEmpty(Path)) yield return Path;
+        if (!string.IsNullOrEmpty(OwnerPath)) yield return OwnerPath;
+        if (!string.IsNullOrEmpty(Aumid)) yield return "aumid:" + Aumid;
+    }
+
     private delegate bool Callback(IntPtr hwnd, IntPtr data);
     [DllImport("user32.dll")] private static extern bool EnumWindows(Callback callback, IntPtr data);
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hwnd);
@@ -87,14 +106,121 @@ internal sealed class AppWindow
     [DllImport("user32.dll")] private static extern bool ShowWindowAsync(IntPtr hwnd, int command);
     [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr hwnd);
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] private static extern void SwitchToThisWindow(IntPtr hwnd, bool altTab);
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
     [DllImport("kernel32.dll")] private static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
+    [DllImport("kernel32.dll")] private static extern IntPtr GetCurrentProcess();
     [DllImport("kernel32.dll", CharSet=CharSet.Unicode)] private static extern bool QueryFullProcessImageName(IntPtr process, int flags, StringBuilder path, ref int length);
+    [DllImport("kernel32.dll", CharSet=CharSet.Unicode)] private static extern int GetApplicationUserModelId(IntPtr process, ref uint length, StringBuilder aumid);
     [DllImport("kernel32.dll")] private static extern bool CloseHandle(IntPtr handle);
+    [DllImport("kernel32.dll", SetLastError = true)] private static extern IntPtr CreateToolhelp32Snapshot(uint flags, uint pid);
+    [DllImport("kernel32.dll", EntryPoint = "Process32FirstW", CharSet = CharSet.Unicode)] private static extern bool Process32First(IntPtr snapshot, ref ProcessEntry32 entry);
+    [DllImport("kernel32.dll", EntryPoint = "Process32NextW", CharSet = CharSet.Unicode)] private static extern bool Process32Next(IntPtr snapshot, ref ProcessEntry32 entry);
+    [DllImport("advapi32.dll", SetLastError = true)] private static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
+    [DllImport("advapi32.dll", SetLastError = true)] private static extern bool GetTokenInformation(IntPtr token, int infoClass, IntPtr info, int length, out int returnLength);
+    [DllImport("advapi32.dll")] private static extern IntPtr GetSidSubAuthority(IntPtr sid, uint index);
+    [DllImport("advapi32.dll")] private static extern IntPtr GetSidSubAuthorityCount(IntPtr sid);
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct ProcessEntry32
+    {
+        public uint Size, Usage, ProcessId;
+        public IntPtr DefaultHeapId;
+        public uint ModuleId, Threads, ParentProcessId;
+        public int PriorityClassBase;
+        public uint Flags;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)]
+        public string ExeFile;
+    }
+
     private static readonly int Self = Process.GetCurrentProcess().Id;
+    private static readonly int SelfIntegrity = ReadIntegrityRid(GetCurrentProcess());
+
+    private static Dictionary<int, int> SnapshotParents()
+    {
+        var map = new Dictionary<int, int>();
+        IntPtr snap = CreateToolhelp32Snapshot(2, 0);
+        if (snap == IntPtr.Zero || snap == new IntPtr(-1)) return map;
+        try
+        {
+            var entry = new ProcessEntry32 { Size = (uint)Marshal.SizeOf<ProcessEntry32>() };
+            if (Process32First(snap, ref entry))
+            {
+                do { map[(int)entry.ProcessId] = (int)entry.ParentProcessId; }
+                while (Process32Next(snap, ref entry));
+            }
+        }
+        finally { CloseHandle(snap); }
+        return map;
+    }
+
+    private static string? QueryProcessPath(int pid, Dictionary<int, string?> cache)
+    {
+        if (cache.TryGetValue(pid, out var cached)) return cached;
+        string? result = null;
+        IntPtr h = OpenProcess(0x1000, false, pid);
+        if (h != IntPtr.Zero)
+        {
+            try
+            {
+                var sb = new StringBuilder(1024);
+                int sz = sb.Capacity;
+                if (QueryFullProcessImageName(h, 0, sb, ref sz)) result = sb.ToString();
+            }
+            finally { CloseHandle(h); }
+        }
+        cache[pid] = result;
+        return result;
+    }
+
+    private static string ReadAumid(IntPtr process)
+    {
+        try
+        {
+            uint len = 256;
+            var sb = new StringBuilder(256);
+            return GetApplicationUserModelId(process, ref len, sb) == 0 ? sb.ToString() : "";
+        }
+        catch (EntryPointNotFoundException) { return ""; }
+    }
+
+    private static int ReadIntegrityRid(IntPtr process)
+    {
+        if (!OpenProcessToken(process, 0x0008, out IntPtr token)) return -1;
+        try
+        {
+            GetTokenInformation(token, 25, IntPtr.Zero, 0, out int len);
+            if (len <= 0) return -1;
+            IntPtr buf = Marshal.AllocHGlobal(len);
+            try
+            {
+                if (!GetTokenInformation(token, 25, buf, len, out _)) return -1;
+                IntPtr sid = Marshal.ReadIntPtr(buf);
+                byte count = Marshal.ReadByte(GetSidSubAuthorityCount(sid));
+                if (count == 0) return -1;
+                return Marshal.ReadInt32(GetSidSubAuthority(sid, (uint)(count - 1)));
+            }
+            finally { Marshal.FreeHGlobal(buf); }
+        }
+        finally { CloseHandle(token); }
+    }
+
+    internal bool IsHigherIntegrity()
+    {
+        if (SelfIntegrity < 0 || _pid <= 0) return false;
+        IntPtr p = OpenProcess(0x1000, false, _pid);
+        if (p == IntPtr.Zero) return false;
+        try
+        {
+            int rid = ReadIntegrityRid(p);
+            return rid > SelfIntegrity;
+        }
+        finally { CloseHandle(p); }
+    }
 
     [DllImport("user32.dll")] private static extern bool IsZoomed(IntPtr hwnd);
     [DllImport("user32.dll")] private static extern bool GetClientRect(IntPtr hwnd, out AreaRect rect);
+    [DllImport("user32.dll")] private static extern bool GetLayeredWindowAttributes(IntPtr hwnd, out uint key, out byte alpha, out uint flags);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr hwnd, StringBuilder text, int length);
     [DllImport("dwmapi.dll", EntryPoint = "DwmGetWindowAttribute")] private static extern int ReadFrame(IntPtr hwnd, int key, out AreaRect rect, int size);
     private static long _nextScan;
@@ -112,8 +238,12 @@ internal sealed class AppWindow
             var foreground = GetForegroundWindow();
             var cls = new StringBuilder(128);
             EnumWindows((h, _) => {
-                if (!IsWindowVisible(h) || IsIconic(h) || GetWindow(h, 4) != IntPtr.Zero ||
-                    (GetWindowLong(h, -20) & 0x80) != 0) return true;
+                if (!IsWindowVisible(h) || IsIconic(h) || GetWindow(h, 4) != IntPtr.Zero) return true;
+                int ex = GetWindowLong(h, -20);
+                byte lAlpha = 255;
+                bool hasAlpha = (ex & 0x80000) != 0 &&
+                    GetLayeredWindowAttributes(h, out uint _, out lAlpha, out uint lFlags) && (lFlags & 0x2) != 0;
+                if (DockAvoidance.IsIgnoredOverlay(ex, hasAlpha, lAlpha)) return true;
                 GetWindowThreadProcessId(h, out int pid);
                 if (pid == Self || (DwmGetWindowAttribute(h, 14, out int cloak, 4) == 0 && cloak != 0) ||
                     ReadFrame(h, 9, out var r, 16) != 0 || r.Right <= r.Left || r.Bottom <= r.Top) return true;
@@ -144,9 +274,14 @@ internal sealed class AppWindow
 
     internal static bool IsRunning(string path)
     {
-        if (!System.IO.Path.IsPathRooted(path)) return false;
+        if (string.IsNullOrWhiteSpace(path)) return false;
+        bool byAumid = path.StartsWith("aumid:", StringComparison.OrdinalIgnoreCase);
+        if (!byAumid && !System.IO.Path.IsPathRooted(path)) return false;
+        string expectedAumid = byAumid ? path.Substring(6) : "";
         using var self = Process.GetCurrentProcess();
-        var processes = Process.GetProcessesByName(System.IO.Path.GetFileNameWithoutExtension(path));
+        var processes = byAumid
+            ? Process.GetProcesses()
+            : Process.GetProcessesByName(System.IO.Path.GetFileNameWithoutExtension(path));
         try
         {
             foreach (var process in processes)
@@ -158,10 +293,17 @@ internal sealed class AppWindow
                     if (handle == IntPtr.Zero) continue;
                     try
                     {
-                        var name = new StringBuilder(32768);
-                        int size = name.Capacity;
-                        if (QueryFullProcessImageName(handle, 0, name, ref size) &&
-                            name.ToString().Equals(path, StringComparison.OrdinalIgnoreCase)) return true;
+                        if (byAumid)
+                        {
+                            if (ReadAumid(handle).Equals(expectedAumid, StringComparison.OrdinalIgnoreCase)) return true;
+                        }
+                        else
+                        {
+                            var name = new StringBuilder(32768);
+                            int size = name.Capacity;
+                            if (QueryFullProcessImageName(handle, 0, name, ref size) &&
+                                name.ToString().Equals(path, StringComparison.OrdinalIgnoreCase)) return true;
+                        }
                     }
                     finally { CloseHandle(handle); }
                 }
@@ -176,6 +318,8 @@ internal sealed class AppWindow
     internal static List<AppWindow> Read()
     {
         var result = new List<AppWindow>();
+        var parents = SnapshotParents();
+        var pathCache = new Dictionary<int, string?>();
         EnumWindows((h, _) => {
             if (!IsWindowVisible(h) || GetWindow(h, 4) != IntPtr.Zero || (GetWindowLong(h, -20) & 0x80) != 0) return true;
             GetWindowThreadProcessId(h, out int pid);
@@ -189,7 +333,15 @@ internal sealed class AppWindow
                 var path = new StringBuilder(1024);
                 int size = path.Capacity;
                 if (QueryFullProcessImageName(process, 0, path, ref size))
-                    result.Add(new AppWindow { Handle = h, _pid = pid, Title = text.ToString(), Path = path.ToString() });
+                {
+                    string exe = path.ToString();
+                    pathCache[pid] = exe;
+                    string aumid = ReadAumid(process);
+                    string owner = ShortcutExport.ResolveOwnerPath(pid, exe,
+                        p => parents.TryGetValue(p, out int pp) ? pp : 0,
+                        p => QueryProcessPath(p, pathCache));
+                    result.Add(new AppWindow { Handle = h, _pid = pid, Title = text.ToString(), Path = exe, Aumid = aumid, OwnerPath = owner });
+                }
             }
             finally { CloseHandle(process); }
             return true;
@@ -197,15 +349,26 @@ internal sealed class AppWindow
         return result;
     }
 
-    internal void Activate(bool toggle = true)
+    internal ActivateResult Activate(bool toggle = true)
     {
-        if (!Live) return;
+        if (!Live) return ActivateResult.Closed;
+        bool elevated = IsHigherIntegrity();
         if (GetForegroundWindow() == Handle && !IsIconic(Handle))
         {
-            if (toggle) ShowWindowAsync(Handle, 6);
-            return;
+            if (toggle)
+            {
+                ShowWindowAsync(Handle, 6);
+                if (elevated) return ActivateResult.ElevatedBlocked;
+                return ActivateResult.Minimized;
+            }
+            return ActivateResult.Activated;
         }
         if (IsIconic(Handle)) ShowWindowAsync(Handle, 9);
-        SetForegroundWindow(Handle);
+        bool ok = SetForegroundWindow(Handle);
+        if (!ok || GetForegroundWindow() != Handle || IsIconic(Handle))
+            SwitchToThisWindow(Handle, true);
+        if (elevated && (GetForegroundWindow() != Handle || IsIconic(Handle)))
+            return ActivateResult.ElevatedBlocked;
+        return ActivateResult.Activated;
     }
 }

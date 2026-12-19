@@ -391,6 +391,7 @@ public partial class DockWindow
                 Option(menu, L("移出到 Dock", "Move to Dock"), () => Edit(() => DockTree.Move(list, item, _items, _items.Count, null, "")));
             var unpinEntry = Option(menu, L("取消固定", "Unpin"), () => Unpin(list, item));
             StyleUnpinMenuItem(unpinEntry);
+            AddCloseWindowOption(menu, item, tile);
             ShowMenu(menu, tile);
         };
         AcceptDrops(tile, list, tile, item);

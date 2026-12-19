@@ -14,7 +14,7 @@ namespace TuckDock.Views;
 public partial class DockWindow
 {
     private ForegroundTracker? _foreground;
-    private readonly DispatcherTimer _dwell = new() { Interval = TimeSpan.FromMilliseconds(400) };
+    private readonly DispatcherTimer _dwell = new() { Interval = TimeSpan.FromMilliseconds(320) };
     private Border? _candidate;
     private string _candidatePath = "";
     private WindowPreview? _previewPanel;
@@ -27,7 +27,7 @@ public partial class DockWindow
         tile.MouseEnter += (_, _) => {
             if (Editing || Mouse.LeftButton == MouseButtonState.Pressed) return;
             string path = AppPath(item);
-            if (!path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) return;
+            if (!ShortcutExport.IsAppKey(path)) return;
             _dwell.Stop();
             _candidate = tile;
             _candidatePath = path;
@@ -42,7 +42,7 @@ public partial class DockWindow
         tile.MouseWheel += (_, e) => {
             if (!Settings.AutoOverflow || Window.GetWindow(tile) != this || Editing) return;
             string path = AppPath(item);
-            if (!path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) return;
+            if (!ShortcutExport.IsAppKey(path)) return;
             long now = _launchTime.ElapsedMilliseconds;
             if (_wheel is not { } batch || batch.Path != path || now - batch.Time > 300)
                 _wheel = (path, now, WindowsFor(path));
@@ -51,7 +51,7 @@ public partial class DockWindow
     }
 
     private static List<AppWindow> WindowsFor(string path) =>
-        AppWindow.Read().Where(w => w.Path.Equals(path, StringComparison.OrdinalIgnoreCase)).ToList();
+        AppWindow.Read().Where(w => w.Matches(path)).ToList();
 
     private void CancelDwell()
     {
@@ -67,7 +67,7 @@ public partial class DockWindow
             (_folder != null && Window.GetWindow(tile) == this) ||
             _previewPanel?.AnchoredAt(tile) == true) return;
         var windows = WindowsFor(_candidatePath);
-        if (windows.Count > 1) ShowWindows(tile, windows, true);
+        if (windows.Count >= 1) ShowWindows(tile, windows, true);
     }
 
     internal void ClosePreview()
@@ -96,7 +96,8 @@ public partial class DockWindow
         var next = WindowHistory.Step(handles, AppWindow.Foreground, delta);
         if (next == IntPtr.Zero) return false;
         ClosePreview();
-        windows.First(w => w.Handle == next).Activate(false);
+        var win = windows.First(w => w.Handle == next);
+        ActivateWindow(win, win.Title, _frame, toggle: false);
         return true;
     }
 }

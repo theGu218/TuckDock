@@ -18,6 +18,7 @@ public class AutoHideController : IDisposable
     private bool _expanded = true;
     private bool _disposed;
     private bool _manual;
+    private bool _overWindow;
 
     public int IdleHideMs { get; set; } = 60_000;
     public bool RightAligned { get; set; }
@@ -34,6 +35,16 @@ public class AutoHideController : IDisposable
     public Func<bool>? ContactOverride { get; set; }
     /// <summary>当全局鼠标坐标确认已离开 Dock 区域时触发，清理可能因漏收 MouseLeave 而粘滞的悬停态。</summary>
     internal Action? OnPointerOutside { get; set; }
+    /// <summary>当前栏位是否浮在普通/最大化应用窗口上方发生变化时通知（供“覆盖窗口显示胶囊底板”开关使用）。</summary>
+    internal Action<bool>? OnWindowOverlapChanged { get; set; }
+    internal bool IsOverWindow => _overWindow;
+
+    private void UpdateOverlap(bool overlapping)
+    {
+        if (_overWindow == overlapping) return;
+        _overWindow = overlapping;
+        OnWindowOverlapChanged?.Invoke(overlapping);
+    }
 
     public AutoHideController(Window window)
     {
@@ -130,8 +141,6 @@ public class AutoHideController : IDisposable
     private void Poll()
     {
         if (_disposed || Suspended || !_window.IsLoaded || !GetCursorPos(out var p)) return;
-        if (!Enabled && !_manual) { Expand(false); return; }
-
         var now = Clock.ElapsedMilliseconds;
         int width = GetSystemMetrics(0), height = GetSystemMetrics(1);
         var screen = ScreenSizeDips();
@@ -140,11 +149,25 @@ public class AutoHideController : IDisposable
         var area = new AreaRect((int)((_window.Left + margin.Left) * dx), (int)((_window.Top + margin.Top) * dy),
             (int)Math.Ceiling((_window.Left + _window.ActualWidth - margin.Right) * dx),
             (int)Math.Ceiling((_window.Top + _window.ActualHeight - margin.Bottom) * dy));
+
+        if (!Enabled && !_manual)
+        {
+            Expand(false);
+            if (Preferences?.WindowBackdrop == true)
+            {
+                var (max, ord, _, _) = AppWindow.Coverage(now, area, width, height);
+                UpdateOverlap(max || ord);
+            }
+            else UpdateOverlap(false);
+            return;
+        }
+
         bool near = p.X >= area.Left - 10 * dx && p.X < area.Right + 10 * dx && p.X >= 0 && p.X < width;
         bool edge = near && p.Y >= height - (Preferences?.EdgePixels ?? 2) && p.Y < height;
         bool over = near && p.Y >= area.Top - 20 * dy && p.Y < height;
         if (!over && !edge) OnPointerOutside?.Invoke();
         var (maximized, ordinary, any, full) = AppWindow.Coverage(now, area, width, height);
+        UpdateOverlap(Preferences?.WindowBackdrop == true && (maximized || ordinary));
         bool covered = DockAvoidance.Dodge(Preferences, Smart, maximized, ordinary, any);
         full &= Preferences?.BlockFullScreen != false;
         over &= Preferences?.KeepHover != false;

@@ -23,16 +23,25 @@ internal sealed class WindowPreview : Window
     private readonly List<(FrameworkElement Slot, AppWindow Source)> _slots = new();
     private readonly WrapPanel _cards = new();
     private readonly DispatcherTimer _watch = new() { Interval = TimeSpan.FromMilliseconds(60) };
+    private readonly DispatcherTimer _peekTimer = new() { Interval = TimeSpan.FromMilliseconds(280) };
     private readonly TextBlock _pages = new() { VerticalAlignment = VerticalAlignment.Center };
     private readonly int _pageSize;
     private readonly bool _list;
     private readonly double _cardWidth, _cardHeight;
-    private int _page, _away;
+    private int _page, _away, _peekAway;
+    private AppWindow? _peekCandidate, _peekActive;
+    private Window? _peekOverlay;
+    private WindowThumbnail? _peekThumb;
     private OutsideClickMonitor? _outside;
     internal int ThumbnailCount => _thumbnails.Count;
+    internal bool PeekVisible => _peekOverlay?.IsVisible == true && _peekThumb != null;
     internal bool AnchoredAt(Border tile) => _anchor == tile;
     [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
     [DllImport("user32.dll")] private static extern int SetWindowRgn(IntPtr window, IntPtr region, bool redraw);
+    [DllImport("user32.dll")] private static extern int GetWindowLong(IntPtr hwnd, int index);
+    [DllImport("user32.dll")] private static extern int SetWindowLong(IntPtr hwnd, int index, int style);
+    [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
+    [DllImport("user32.dll")] private static extern int GetSystemMetrics(int index);
     [DllImport("gdi32.dll")] private static extern IntPtr CreateRoundRectRgn(int l, int t, int r, int b, int w, int h);
     [DllImport("gdi32.dll")] private static extern bool DeleteObject(IntPtr region);
 
@@ -84,6 +93,10 @@ internal sealed class WindowPreview : Window
             Arrow("›", 1);
             root.Children.Add(nav);
         }
+        _peekTimer.Tick += (_, _) => {
+            _peekTimer.Stop();
+            if (_peekCandidate != null && IsHitTestVisible) ShowPeek(_peekCandidate);
+        };
         SourceInitialized += (_, _) => {
             DockWindow.PreventActivation(this);
             // 文件夹已经占用本进程的原始鼠标监听，不能覆盖其注册。
@@ -100,14 +113,16 @@ internal sealed class WindowPreview : Window
         _watch.Tick += (_, _) => {
             if (!_anchor.IsVisible || !_dock.IsVisible || (GetAsyncKeyState(0x1b) & 0x8000) != 0 ||
                 _windows.Any(w => !w.Live)) { Dismiss(); return; }
+            if (_peekCandidate == null && _peekOverlay != null && ++_peekAway >= 2) ClosePeek();
             if (IsMouseOver || _anchor.IsMouseOver) _away = 0;
             else if (hover && ++_away >= 6) Dismiss();
         };
         PreviewMouseWheel += (_, e) => {
             e.Handled = true;
+            ClosePeek();
             dock.Cycle(_windows, e.Delta);
         };
-        Closed += (_, _) => { _watch.Stop(); _outside?.Dispose(); Release(); };
+        Closed += (_, _) => { _watch.Stop(); ClosePeek(); _outside?.Dispose(); Release(); };
     }
 
     private void Dismiss()
@@ -115,9 +130,69 @@ internal sealed class WindowPreview : Window
         if (!IsHitTestVisible) return;
         IsHitTestVisible = false;
         _watch.Stop();
+        ClosePeek();
         _outside?.Dispose();
         Release();
         FolderWindow.AnimatePanel(this, _dock.Settings, false);
+    }
+
+    private void ShowPeek(AppWindow win)
+    {
+        if (_list || !win.Live || _dock.IsPreview) return;
+        if (_peekActive == win && PeekVisible) return;
+        ClosePeek();
+        var overlay = new Window
+        {
+            WindowStyle = WindowStyle.None,
+            ResizeMode = ResizeMode.NoResize,
+            ShowInTaskbar = false,
+            ShowActivated = false,
+            Topmost = true,
+            Background = new SolidColorBrush(Color.FromRgb(24, 34, 52)),
+            Left = -32000,
+            Top = -32000,
+            Width = 1,
+            Height = 1,
+        };
+        overlay.SourceInitialized += (_, _) => {
+            IntPtr hwnd = new WindowInteropHelper(overlay).Handle;
+            // WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT：无焦点、不进 Alt+Tab、点击穿透。
+            SetWindowLong(hwnd, -20, GetWindowLong(hwnd, -20) | 0x080000A0);
+        };
+        overlay.Show();
+        int screenW = GetSystemMetrics(0);
+        int screenH = GetSystemMetrics(1);
+        var thumb = WindowThumbnail.AttachFull(overlay, win, screenW, screenH, framePadding: 2,
+            out int x, out int y, out int w, out int h);
+        if (thumb == null)
+        {
+            overlay.Close();
+            return;
+        }
+        IntPtr overlayHwnd = new WindowInteropHelper(overlay).Handle;
+        IntPtr dockHwnd = new WindowInteropHelper(_dock).Handle;
+        const uint SwpNoActivate = 0x0010, SwpShowWindow = 0x0040;
+        // 置于 DockWindow 正后方，确保主栏与缩略图条始终浮在全屏实时预览之上可继续切换。
+        SetWindowPos(overlayHwnd, dockHwnd, x, y, w, h, SwpNoActivate | SwpShowWindow);
+        _peekOverlay = overlay;
+        _peekThumb = thumb;
+        _peekActive = win;
+        _peekAway = 0;
+    }
+
+    private void ClosePeek()
+    {
+        _peekTimer.Stop();
+        _peekActive = null;
+        _peekAway = 0;
+        _peekThumb?.Dispose();
+        _peekThumb = null;
+        if (_peekOverlay != null)
+        {
+            var old = _peekOverlay;
+            _peekOverlay = null;
+            old.Close();
+        }
     }
 
     private void RoundCorners()
@@ -138,6 +213,7 @@ internal sealed class WindowPreview : Window
 
     private void BuildPage()
     {
+        ClosePeek();
         Release();
         _cards.Children.Clear();
         _pages.Text = $"{_page + 1} / {1 + (_windows.Count - 1) / _pageSize}";
@@ -161,14 +237,15 @@ internal sealed class WindowPreview : Window
             Child = DockWindow.Artwork(new DockItem { Path = win.Path }) };
         var row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top, Height = 40 };
         row.Children.Add(icon);
-        row.Children.Add(new TextBlock { Text = $"{number} · {win.Title}", ToolTip = win.Title,
+        string title = _windows.Count > 1 ? $"{number} · {win.Title}" : win.Title;
+        row.Children.Add(new TextBlock { Text = title, ToolTip = win.Title,
             TextTrimming = TextTrimming.CharacterEllipsis, Width = _cardWidth - 90, VerticalAlignment = VerticalAlignment.Center });
         grid.Children.Add(row);
         var close = new Button { Content = "×", FontSize = 17, Width = 28, Height = 28, Margin = new Thickness(0, 6, 6, 0),
             BorderThickness = new Thickness(0), Background = Brushes.AliceBlue, Foreground = Foreground,
             ToolTip = L("关闭此窗口", "Close this window"), HorizontalAlignment = HorizontalAlignment.Right,
             VerticalAlignment = VerticalAlignment.Top };
-        close.Click += (_, _) => win.RequestClose();
+        close.Click += (_, _) => { ClosePeek(); win.RequestClose(); };
         grid.Children.Add(close);
         if (!_list)
         {
@@ -178,13 +255,30 @@ internal sealed class WindowPreview : Window
             grid.Children.Add(slot);
             _slots.Add((slot, win));
         }
-        card.MouseEnter += (_, _) => card.Background = Brushes.LightCyan;
-        card.MouseLeave += (_, _) => card.Background = Brushes.White;
+        card.MouseEnter += (_, _) => {
+            card.Background = Brushes.LightCyan;
+            if (!_list)
+            {
+                _peekCandidate = win;
+                _peekAway = 0;
+                if (PeekVisible) ShowPeek(win);
+                else { _peekTimer.Stop(); _peekTimer.Start(); }
+            }
+        };
+        card.MouseLeave += (_, _) => {
+            card.Background = Brushes.White;
+            if (_peekCandidate == win)
+            {
+                _peekCandidate = null;
+                _peekTimer.Stop();
+            }
+        };
         card.MouseLeftButtonUp += (_, e) => {
             if (close.IsMouseOver) return;
             e.Handled = true;
+            ClosePeek();
             Close();
-            win.Activate(false);
+            _dock.ActivateWindow(win, win.Title, _anchor, toggle: false);
         };
         return card;
     }

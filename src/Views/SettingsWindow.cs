@@ -287,6 +287,9 @@ public sealed partial class SettingsWindow : Window
             SwitchRow(L("系统玻璃模糊效果", "System glass blur"),
                 L("在半透明底板后方叠加 Windows 毛玻璃模糊。", "Apply DWM blur behind the translucent dock frame."),
                 _prefs.Glass, v => _prefs.Glass = v),
+            SwitchRow(L("覆盖窗口时显示胶囊底板", "Capsule backdrop over windows"),
+                L("默认关闭；开启后浮在应用窗口上方时自动叠加磨砂胶囊底板，纯桌面仍保持原透明度。", "Off by default. Adds a frosted capsule backdrop while floating over app windows."),
+                _prefs.WindowBackdrop, v => _prefs.WindowBackdrop = v, name: "WindowBackdropToggle"),
             SliderRow(L("底板不透明度", "Opacity"), L("调到 0 可隐藏底板，呈现纯悬浮图标风格。", "Set to 0 for a borderless floating icon bar."),
                 0, 100, _prefs.Alpha, v => _prefs.Alpha = v, suffix: "%"),
             SliderRow(L("边角圆度", "Corner radius"), null, 0, 36, _prefs.Radius, v => _prefs.Radius = v)));

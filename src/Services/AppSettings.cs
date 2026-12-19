@@ -67,6 +67,8 @@ public class AppSettings
         else _launchModes[key] = mode;
     }
     public bool Glass { get; set; } = true;
+    /// <summary>覆盖在应用窗口上方时自动显示高辨识度磨砂胶囊底板（默认关闭，交由用户按需开启）。</summary>
+    public bool WindowBackdrop { get; set; }
     public bool Search { get; set; } = true;
     public bool Start { get; set; } = true;
     public bool StatusAutoHide { get; set; }
@@ -84,9 +86,21 @@ public class AppSettings
     internal void ResetAppearance()
     {
         FollowTheme = Glass = true;
+        WindowBackdrop = false;
         Tint = "#E3EFFF";
         Alpha = 62;
         Radius = 22;
+    }
+
+    /// <summary>
+    /// 计算当前实际生效的底板不透明度、毛玻璃与是否启用覆盖窗口胶囊增强。
+    /// 关闭开关或位于纯桌面时，完全保持用户原有设置。
+    /// </summary>
+    internal static (int Alpha, bool Glass, bool Enhanced) ResolveBackdrop(
+        int userAlpha, bool userGlass, bool windowBackdrop, bool overWindow)
+    {
+        if (!windowBackdrop || !overWindow) return (userAlpha, userGlass, false);
+        return (Math.Max(userAlpha, 78), true, true);
     }
     public int Zoom { get; set; } = 125;
 
@@ -288,6 +302,7 @@ public class AppSettings
                 case "WidthPercent" when int.TryParse(value, out int width): WidthPercent = Limit(width, 30, 100); break;
                 case "MinimumSize" when int.TryParse(value, out int minimum): MinimumSize = Limit(minimum, 36, 68); break;
                 case "Glass" when flag: Glass = value == "1"; break;
+                case "WindowBackdrop" when flag: WindowBackdrop = value == "1"; break;
                 case "Search" when flag: Search = value == "1"; break;
                 case "Start" when flag: Start = value == "1"; break;
                 case "StatusAutoHide" when flag: StatusAutoHide = value == "1"; break;
@@ -379,6 +394,7 @@ public class AppSettings
             foreach (var entry in _launchModes)
                 sb.AppendLine($"LaunchMode={entry.Value}|{entry.Key}");
             sb.AppendLine("Glass=" + (Glass ? "1" : "0"));
+            sb.AppendLine("WindowBackdrop=" + (WindowBackdrop ? "1" : "0"));
             sb.AppendLine("Search=" + (Search ? "1" : "0"));
             sb.AppendLine("Start=" + (Start ? "1" : "0"));
             sb.AppendLine("StatusAutoHide=" + (StatusMode == 1 ? "1" : "0"));

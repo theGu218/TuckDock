@@ -10,6 +10,18 @@ internal sealed class DockAvoidance
     internal static bool Overlaps(AreaRect a, AreaRect b) =>
         a.Left < b.Right && a.Right > b.Left && a.Top < b.Bottom && a.Bottom > b.Top;
 
+    /// <summary>
+    /// 排除工具窗（WS_EX_TOOLWINDOW）、点击穿透覆盖层（WS_EX_TRANSPARENT，如屏幕共享红框/桌面歌词/录屏框）
+    /// 以及完全不可见的零透明度分层窗，避免误判为实体应用窗口遮挡 Dock。
+    /// </summary>
+    internal static bool IsIgnoredOverlay(int exStyle, bool hasLayeredAlpha, byte layeredAlpha)
+    {
+        const int WsExTransparent = 0x20, WsExToolWindow = 0x80, WsExLayered = 0x80000;
+        if ((exStyle & (WsExToolWindow | WsExTransparent)) != 0) return true;
+        if ((exStyle & WsExLayered) != 0 && hasLayeredAlpha && layeredAlpha == 0) return true;
+        return false;
+    }
+
     internal static bool FullScreen(AreaRect r, int width, int height, bool zoomed, bool caption) =>
         r.Left <= 0 && r.Top <= 0 && r.Right >= width && r.Bottom >= height && !zoomed && !caption;
 

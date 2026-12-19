@@ -57,7 +57,7 @@ public partial class DockWindow
         }
         else { _status?.Close(); _status = null; }
         MaxWidth = AvailableWidth();
-        ShellActions.Glass(this, Settings);
+        ApplyGlass(this, AutoHide.IsOverWindow);
     }
 
     internal StatusWindow? StatusPanel => _status;
@@ -100,7 +100,7 @@ public partial class DockWindow
         if (_panel.HasPointer || _panel.IsMouseOver || _candidate != null) return;
         if (!Settings.Running && AvailableWidth() == MaxWidth) return;
         if (!_preview && Settings.Running) _windows = AppWindow.Read();
-        var paths = _windows.Select(w => w.Path).Distinct(StringComparer.OrdinalIgnoreCase);
+        var paths = _windows.SelectMany(w => w.MatchKeys()).Distinct(StringComparer.OrdinalIgnoreCase);
         string signature = string.Join("|", paths.OrderBy(path => path, StringComparer.OrdinalIgnoreCase));
         if (signature == _signature && AvailableWidth() == MaxWidth) return;
         _signature = signature;
@@ -145,13 +145,16 @@ public partial class DockWindow
         _lastUsed[path!] = ++_useSeq;
     }
 
-    private string? ForegroundAppPath()
+    private AppWindow? ForegroundApp()
     {
         var fg = AppWindow.Foreground;
         if (fg == IntPtr.Zero) return null;
         var win = _windows.FirstOrDefault(w => w.Handle == fg);
-        if (win != null) TouchAppUsage(win.Path);
-        return win?.Path;
+        if (win != null)
+        {
+            foreach (var key in win.MatchKeys()) TouchAppUsage(key);
+        }
+        return win;
     }
 
     private void ArrangeApps()
@@ -162,11 +165,22 @@ public partial class DockWindow
         {
             // 包括暂时不可见的固定项，避免同一应用又出现在运行区。
             var pinned = new HashSet<string>(_items.Where(i => !i.IsGroup).Select(AppPath), StringComparer.OrdinalIgnoreCase);
+            var seenRunning = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var win in _windows)
-                if (_runningPaths.Add(win.Path) && !pinned.Contains(win.Path))
-                    running.Add(new DockItem { Path = win.Path, Name = FilePath.GetFileNameWithoutExtension(win.Path) });
+            {
+                bool coveredByPin = false;
+                foreach (var key in win.MatchKeys())
+                {
+                    _runningPaths.Add(key);
+                    if (pinned.Contains(key)) coveredByPin = true;
+                }
+                if (coveredByPin) continue;
+                string canonical = win.CanonicalKey;
+                if (seenRunning.Add(canonical))
+                    running.Add(new DockItem { Path = canonical, Name = FilePath.GetFileNameWithoutExtension(canonical) });
+            }
         }
-        string? fgPath = ForegroundAppPath();
+        var fgWin = ForegroundApp();
         var tools = ToolTiles().ToList();
         double width = MaxWidth - 2 * (_frame.Margin.Left + _frame.BorderThickness.Left + _panel.Margin.Left);
         var layout = Settings.AutoOverflow
@@ -197,14 +211,14 @@ public partial class DockWindow
             var item = _items[i];
             string resolved = item.IsGroup ? "" : AppPath(item);
             bool isRun = !item.IsGroup && _runningPaths.Contains(resolved);
-            bool isFg = !item.IsGroup && fgPath != null && string.Equals(resolved, fgPath, StringComparison.OrdinalIgnoreCase);
+            bool isFg = !item.IsGroup && fgWin != null && fgWin.Matches(resolved);
             long used = !item.IsGroup && _lastUsed.TryGetValue(resolved, out long t) ? t : 0;
             candidates.Add(new DockLayout.SlotCandidate(i, isPin: true, isGroup: item.IsGroup, isRunning: isRun, isForeground: isFg, lastUsed: used));
         }
         for (int j = 0; j < running.Count; j++)
         {
             var item = running[j];
-            bool isFg = fgPath != null && string.Equals(item.Path, fgPath, StringComparison.OrdinalIgnoreCase);
+            bool isFg = fgWin != null && fgWin.Matches(item.Path);
             long used = _lastUsed.TryGetValue(item.Path, out long t) ? t : 0;
             candidates.Add(new DockLayout.SlotCandidate(_items.Count + j, isPin: false, isGroup: false, isRunning: true, isForeground: isFg, lastUsed: used));
         }
@@ -307,6 +321,7 @@ public partial class DockWindow
             e.Handled = true;
             var menu = new ContextMenu();
             Option(menu, L("固定到 Dock", "Pin to Dock"), () => Import(new[] {item.Path}, _items, _items.Count, null));
+            AddCloseWindowOption(menu, item, tile);
             ShowMenu(menu, tile);
         };
         return tile;
@@ -333,10 +348,10 @@ public partial class DockWindow
     private void OpenAppCore(DockItem item, Border tile, bool force = false)
     {
         string path = AppPath(item);
-        bool exe = path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase);
+        bool app = ShortcutExport.IsAppKey(path);
         var mode = Settings.ModeFor(path);
         // 点击时重新查询。运行图标的两秒刷新周期和显示开关不影响窗口激活。
-        bool check = exe && !force && mode != LaunchMode.Always;
+        bool check = app && !force && mode != LaunchMode.Always;
         var windows = check ? WindowsFor(path) : new List<AppWindow>();
         if (windows.Count > 1)
         {
@@ -344,7 +359,7 @@ public partial class DockWindow
             var history = _foreground?.History ?? new WindowHistory();
             var next = history.Choose(windows.Select(w => w.Handle).ToArray(), AppWindow.Foreground);
             if (next == IntPtr.Zero) ShowWindows(tile, windows, false);
-            else windows.First(w => w.Handle == next).Activate(false);
+            else ActivateWindow(windows.First(w => w.Handle == next), item.Name, tile, toggle: false);
             return;
         }
         bool background = check && windows.Count == 0 && AppWindow.IsRunning(path);
@@ -355,7 +370,7 @@ public partial class DockWindow
         var menu = new ContextMenu();
         if (action == LaunchAction.Activate)
         {
-            windows[0].Activate();
+            ActivateWindow(windows[0], item.Name, tile, toggle: true);
             return;
         }
         else if (action == LaunchAction.Tray)
@@ -366,20 +381,74 @@ public partial class DockWindow
         }
         else
         {
-            if (ItemLauncher.TryOpen(item, () => Dispatcher.InvokeAsync(() => _launch.Failed(path, now))) && exe && IsVisible)
-                ShowStarting(item.Name, tile);
+            if (ItemLauncher.TryOpen(item, () => Dispatcher.InvokeAsync(() => _launch.Failed(path, now))) && app && IsVisible)
+                ShowFeedback(L($"正在打开 {item.Name}…", $"Opening {item.Name}…"), tile, 1200);
             return;
         }
         ShowMenu(menu, tile.IsVisible && Window.GetWindow(tile) == this ? tile : _frame);
     }
 
-    private void ShowStarting(string name, Border tile)
+    internal void AddCloseWindowOption(ContextMenu menu, DockItem item, Border tile)
     {
-        var tip = _feedback = new ToolTip { Content = L($"正在打开 {name}…", $"Opening {name}…"),
+        if (item.IsGroup) return;
+        string key = AppPath(item);
+        if (!ShortcutExport.IsAppKey(key)) return;
+        var windows = WindowsFor(key);
+        if (windows.Count == 0) return;
+        if (menu.Items.Count > 0) menu.Items.Add(new Separator());
+        string label = windows.Count == 1
+            ? L("关闭窗口", "Close window")
+            : L($"关闭全部窗口（{windows.Count}）", $"Close all windows ({windows.Count})");
+        Option(menu, label, () => CloseWindows(windows, item.Name, tile));
+    }
+
+    private void CloseWindows(List<AppWindow> windows, string name, Border tile)
+    {
+        int sent = 0, blocked = 0;
+        foreach (var win in windows)
+        {
+            var r = win.RequestClose();
+            if (r == CloseResult.Sent) sent++;
+            else if (r == CloseResult.ElevatedBlocked) blocked++;
+        }
+        if (blocked > 0 && sent == 0 && IsVisible)
+        {
+            string label = string.IsNullOrWhiteSpace(name) ? windows[0].Title : name;
+            ShowFeedback(L(
+                $"{label} 以管理员身份运行，受系统安全限制无法从 Dock 直接关闭，请切入窗口关闭",
+                $"{label} is running as administrator; switch to the window to close it."), tile, 2800);
+        }
+        if (sent > 0)
+        {
+            var refresh = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
+            refresh.Tick += (_, _) => {
+                refresh.Stop();
+                if (IsLoaded) Tick();
+            };
+            refresh.Start();
+        }
+    }
+
+    internal void ActivateWindow(AppWindow win, string name, Border tile, bool toggle)
+    {
+        var outcome = win.Activate(toggle);
+        if (outcome == ActivateResult.ElevatedBlocked && IsVisible)
+        {
+            string label = string.IsNullOrWhiteSpace(name) ? win.Title : name;
+            ShowFeedback(L(
+                $"{label} 以管理员身份运行，受系统安全限制无法直接切入，请使用 Alt+Tab 切换",
+                $"{label} is running as administrator; use Alt+Tab to switch to it."), tile, 2800);
+        }
+    }
+
+    private void ShowFeedback(string text, Border tile, int durationMs)
+    {
+        if (_feedback != null) _feedback.IsOpen = false;
+        var tip = _feedback = new ToolTip { Content = text,
             PlacementTarget = Window.GetWindow(tile) == this ? tile : _frame,
             Placement = System.Windows.Controls.Primitives.PlacementMode.Top, IsHitTestVisible = false };
         tip.IsOpen = true;
-        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1200) };
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(durationMs) };
         timer.Tick += (_, _) => {
             timer.Stop();
             tip.IsOpen = false;

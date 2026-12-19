@@ -131,7 +131,7 @@ internal static class AppHost
             };
 
         // 后台自动检测更新：启动 4 秒后静默检查一次，之后每 12 小时复查一次；
-        // 有新版本时自动点亮系统托盘与状态区齿轮右上角小红点。
+        // 有新版本时自动点亮系统托盘红点并同步状态区右键菜单提示。
         DispatcherTimer? updateTimer = null;
         if (!preview && !onceMode)
         {

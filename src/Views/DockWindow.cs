@@ -30,6 +30,7 @@ public partial class DockWindow : Window
     private readonly bool _preview;
     internal bool IsPreview => _preview;
     private bool _menu;
+    internal bool IsMenuOpen => _menu;
     private readonly DispatcherTimer _sync = new() { Interval = TimeSpan.FromSeconds(2) };
     public IconVisibilityController Icons { get; }
     public TaskbarVisibilityController Taskbar { get; }
@@ -63,6 +64,7 @@ public partial class DockWindow : Window
         _motion = new DockMotion(_frame, _panel);
         AutoHide = new AutoHideController(this) { Motion = _motion };
         AutoHide.OnPointerOutside = () => { if (_panel.HasPointer && !_panel.IsMouseCaptureWithin) _panel.LeavePointer(); };
+        AutoHide.OnWindowOverlapChanged = _ => RefreshSurface();
         // 非模态设置/搜索窗仅在当前前台激活时才保持 Dock；被全屏或最大化应用盖住后立刻放行下沉。
         AutoHide.ContactOverride = () => _panel.IsMouseCaptureWithin || _appCenter != null || _previewPanel != null ||
             (_panel.HasPointer && Settings.KeepHover) || (_dragged != null && Settings.KeepDrag) || _menu ||
@@ -99,7 +101,7 @@ public partial class DockWindow : Window
         };
         _frame.MouseRightButtonUp += (_, e) => { e.Handled = true; MainMenu(); };
         SourceInitialized += (_, _) => PreventActivation(this);
-        SizeChanged += (_, _) => { AutoHide.PositionAtBottom(); ShellActions.Glass(this, Settings); };
+        SizeChanged += (_, _) => { AutoHide.PositionAtBottom(); ApplyGlass(this, AutoHide.IsOverWindow); };
         Loaded += (_, _) => {
             if (!_preview) _foreground = new ForegroundTracker();
             RenderDock();
@@ -203,20 +205,62 @@ public partial class DockWindow : Window
         return Color.FromRgb(232, 240, 251);
     }
 
-    internal void StyleFrame(Border frame)
+    internal (int Alpha, bool Glass, bool Enhanced) EffectiveBackdrop(bool overWindow) =>
+        AppSettings.ResolveBackdrop(Settings.Alpha, Settings.Glass, Settings.WindowBackdrop, overWindow);
+
+    internal void ApplyGlass(Window target, bool overWindow)
     {
+        var (alpha, glass, _) = EffectiveBackdrop(overWindow);
+        ShellActions.Glass(target, Settings, alpha, glass);
+    }
+
+    internal void StyleFrame(Border frame, bool overWindow = false, bool resetMargin = true)
+    {
+        var (alpha, _, enhanced) = EffectiveBackdrop(overWindow);
         var color = FrameColor();
-        color.A = (byte)(Settings.Alpha * 255 / 100);
+        color.A = (byte)(alpha * 255 / 100);
         bool light = color.A > 95 && color.R * .299 + color.G * .587 + color.B * .114 > 150;
         IconInk = light ? new SolidColorBrush(Color.FromRgb(29, 44, 65)) : Brushes.White;
         _panel.Divider = new SolidColorBrush(light ? Color.FromArgb(80, 47, 66, 97) : Color.FromArgb(100, 255, 255, 255));
-        frame.Margin = new Thickness(6);
+        if (resetMargin) frame.Margin = new Thickness(6);
         frame.Effect = color.A == 0 ? null : new System.Windows.Media.Effects.DropShadowEffect {
-            BlurRadius = 6, ShadowDepth = 1, Opacity = .22, Color = Color.FromRgb(9, 18, 35) };
+            BlurRadius = enhanced ? 12 : 6, ShadowDepth = 1, Opacity = enhanced ? .32 : .22, Color = Color.FromRgb(9, 18, 35) };
         frame.Background = new SolidColorBrush(color);
         frame.CornerRadius = new CornerRadius(Settings.Radius);
         frame.BorderThickness = new Thickness(1);
-        frame.BorderBrush = new SolidColorBrush(Color.FromArgb((byte)(Settings.Alpha == 0 ? 0 : 95), 255, 255, 255));
+        byte borderAlpha = alpha == 0 ? (byte)0 : enhanced ? (byte)(light ? 150 : 125) : (byte)95;
+        frame.BorderBrush = new SolidColorBrush(Color.FromArgb(borderAlpha, 255, 255, 255));
+    }
+
+    private void RefreshSurface()
+    {
+        if (!IsLoaded) return;
+        StyleFrame(_frame, AutoHide.IsOverWindow, resetMargin: false);
+        UpdateToolInk();
+        _panel.InvalidateVisual();
+        ApplyGlass(this, AutoHide.IsOverWindow);
+    }
+
+    private void UpdateToolInk()
+    {
+        int count = Math.Min(_panel.AfterTools, _panel.Children.Count);
+        for (int i = 0; i < count; i++)
+        {
+            if (_panel.Children[i] is not Border tile) continue;
+            UIElement? inner = tile.Child;
+            while (inner is Decorator d) inner = d.Child;
+            if (tile.Name == "AppCenter" && inner is UniformGrid dots)
+            {
+                foreach (Border dot in dots.Children) dot.Background = IconInk;
+            }
+            else if (inner is TextBlock glyph)
+            {
+                glyph.Foreground = IconInk;
+                glyph.Effect = IconInk == Brushes.White
+                    ? new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 5, ShadowDepth = 1, Opacity = .65 }
+                    : null;
+            }
+        }
     }
 
     private Border VisibilityButton(bool taskbar)
@@ -259,7 +303,7 @@ public partial class DockWindow : Window
         _panel.Spacing = Settings.Gap;
         bool hover = Settings.Motion && Settings.Hover && SystemParameters.ClientAreaAnimation;
         _panel.MaxScale = hover ? Settings.Zoom / 100.0 : 1;
-        StyleFrame(_frame);
+        StyleFrame(_frame, AutoHide.IsOverWindow);
         // 在玻璃底板上方预留透明的动画空间，滚动视口不会裁切抬起的图标。
         double headroom = Math.Max(28, Math.Ceiling(Settings.Size * (_panel.MaxScale - 1) / 2 + Settings.Lift + Settings.Bounce - 8));
         _frame.Margin = new Thickness(6, 6 + headroom, 6, 6);

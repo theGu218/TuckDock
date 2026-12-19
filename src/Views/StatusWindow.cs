@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.IO;
 using System.Windows;
@@ -27,21 +28,9 @@ internal sealed class StatusWindow : Window
     private readonly TextBlock _clock = Label();
     private readonly TextBlock _battery = Label();
     private readonly TextBlock _settingsGlyph = DockWindow.Glyph("\uE713", 17);
-    private readonly System.Windows.Shapes.Ellipse _settingsBadge = new()
-    {
-        Width = 7,
-        Height = 7,
-        Fill = new SolidColorBrush(Color.FromRgb(239, 68, 68)),
-        Stroke = Brushes.White,
-        StrokeThickness = 1,
-        HorizontalAlignment = HorizontalAlignment.Right,
-        VerticalAlignment = VerticalAlignment.Top,
-        Margin = new Thickness(0, 7, -2, 0),
-        Visibility = Visibility.Collapsed,
-        IsHitTestVisible = false,
-    };
     private readonly Border _settingsButton;
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(2) };
+    private string? _updateTag;
 
     private static TextBlock Label() => new() { Foreground = Brushes.White, FontSize = 12,
         FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, TextAlignment = TextAlignment.Center,
@@ -57,7 +46,12 @@ internal sealed class StatusWindow : Window
         Background = Brushes.Transparent;
         SizeToContent = SizeToContent.WidthAndHeight;
         SourceInitialized += (_, _) => DockWindow.PreventActivation(this);
-        _hide = new AutoHideController(this) { RightAligned = true, ContactOverride = () => _dock.Editing || NativeTray.IsOpen };
+        _hide = new AutoHideController(this)
+        {
+            RightAligned = true,
+            ContactOverride = () => _dock.Editing || _dock.IsMenuOpen || NativeTray.IsOpen,
+            OnWindowOverlapChanged = _ => RefreshSurface(),
+        };
         var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(6, 3, 6, 3), Height = 44 };
         Border Add(TextBlock icon, string tip, Action action)
         {
@@ -66,41 +60,104 @@ internal sealed class StatusWindow : Window
             row.Children.Add(button);
             return button;
         }
-        Add(DockWindow.Glyph("\uE70E", 14), L("显示隐藏的图标", "Show hidden icons"), dock.RevealTray);
-        Add(_network, L("网络与快速设置", "Network and quick settings"), () => ShellActions.Keys(0x5b, 0x41));
-        var audio = Add(_sound, L("滚轮调音量 · 右键静音", "Scroll for volume · right-click to mute"), () => ShellActions.Keys(0x5b, 0x41));
+        var tray = Add(DockWindow.Glyph("\uE70E", 14), L("显示隐藏的图标", "Show hidden icons"), dock.RevealTray);
+        tray.MouseRightButtonUp += (_, e) => {
+            e.Handled = true;
+            ShowContextMenu(tray, menu => {
+                DockWindow.Option(menu, L("显示隐藏的图标", "Show hidden icons"), dock.RevealTray);
+            });
+        };
+
+        var net = Add(_network, L("网络与快速设置", "Network and quick settings"), () => ShellActions.Keys(0x5b, 0x41));
+        net.MouseRightButtonUp += (_, e) => {
+            e.Handled = true;
+            ShowContextMenu(net, menu => {
+                DockWindow.Option(menu, L("网络和 Internet 设置", "Network and Internet settings"), () => OpenSystemTarget("ms-settings:network"));
+                DockWindow.Option(menu, L("代理设置", "Proxy settings"), () => OpenSystemTarget("ms-settings:network-proxy"));
+            });
+        };
+
+        var audio = Add(_sound, L("音量 · 滚轮调节 · 右键菜单", "Volume · scroll to adjust · right-click for menu"), () => ShellActions.Keys(0x5b, 0x41));
         audio.MouseWheel += (_, e) => { ShellActions.Keys((ushort)(e.Delta > 0 ? 0xaf : 0xae)); UpdateStatus(); };
-        audio.MouseRightButtonUp += (_, e) => { e.Handled = true; ShellActions.Keys(0xad); };
+        audio.MouseRightButtonUp += (_, e) => {
+            e.Handled = true;
+            bool muted = AudioLevel.Read() == -1;
+            ShowContextMenu(audio, menu => {
+                DockWindow.Option(menu, muted ? L("取消静音", "Unmute") : L("静音", "Mute"), () => { ShellActions.Keys(0xad); UpdateStatus(); });
+                DockWindow.Option(menu, L("打开音量合成器", "Open volume mixer"), () => OpenSystemTarget("ms-settings:apps-volume"));
+                DockWindow.Option(menu, L("声音设置", "Sound settings"), () => OpenSystemTarget("ms-settings:sound"));
+            });
+        };
+
         var power = Add(_battery, L("电池", "Battery"), () => ShellActions.Keys(0x5b, 0x41));
         power.Visibility = (Forms.SystemInformation.PowerStatus.BatteryChargeStatus & Forms.BatteryChargeStatus.NoSystemBattery) != 0 ?
             Visibility.Collapsed : Visibility.Visible;
-        Add(_clock, L("日历与通知", "Calendar and notifications"), () => ShellActions.Keys(0x5b, 0x4e));
-        var settingsHost = new Grid { VerticalAlignment = VerticalAlignment.Stretch };
-        settingsHost.Children.Add(_settingsGlyph);
-        settingsHost.Children.Add(_settingsBadge);
-        _settingsButton = DockWindow.ButtonTile(settingsHost, T("tray.settings"), () => dock.OpenSettings());
-        _settingsButton.Padding = new Thickness(7, 0, 7, 0);
-        row.Children.Add(_settingsButton);
+        power.MouseRightButtonUp += (_, e) => {
+            e.Handled = true;
+            ShowContextMenu(power, menu => {
+                DockWindow.Option(menu, L("电源和电池设置", "Power and battery settings"), () => OpenSystemTarget("ms-settings:powersleep"));
+                DockWindow.Option(menu, L("节能模式设置", "Battery saver settings"), () => OpenSystemTarget("ms-settings:batterysaver"));
+            });
+        };
+
+        var clock = Add(_clock, L("日历与通知", "Calendar and notifications"), () => ShellActions.Keys(0x5b, 0x4e));
+        clock.MouseRightButtonUp += (_, e) => {
+            e.Handled = true;
+            ShowContextMenu(clock, menu => {
+                DockWindow.Option(menu, L("调整日期和时间", "Adjust date and time"), () => OpenSystemTarget("ms-settings:dateandtime"));
+                DockWindow.Option(menu, L("通知设置", "Notification settings"), () => OpenSystemTarget("ms-settings:notifications"));
+            });
+        };
+
+        _settingsButton = Add(_settingsGlyph, L("Windows 设置", "Windows Settings"), () => OpenSystemTarget("ms-settings:"));
+        _settingsButton.MouseRightButtonUp += (_, e) => {
+            e.Handled = true;
+            ShowContextMenu(_settingsButton, menu => {
+                DockWindow.Option(menu, L("Windows 设置", "Windows Settings"), () => OpenSystemTarget("ms-settings:"));
+            });
+        };
+
         _frame.Child = row;
-        _frame.MouseRightButtonUp += (_, _) => dock.OpenSettings();
+        _frame.MouseRightButtonUp += (_, e) => {
+            e.Handled = true;
+            ShowContextMenu(_frame, menu => {
+                DockWindow.Option(menu, L("Windows 设置", "Windows Settings"), () => OpenSystemTarget("ms-settings:"));
+            });
+        };
         Content = _frame;
-        SizeChanged += (_, _) => { _hide.PositionAtBottom(); ShellActions.Glass(this, dock.Settings); };
+        SizeChanged += (_, _) => { _hide.PositionAtBottom(); _dock.ApplyGlass(this, _hide.IsOverWindow); };
         _timer.Tick += (_, _) => { if (IsVisible) UpdateStatus(); };
         Closed += (_, _) => { _timer.Stop(); _hide.Dispose(); };
+    }
+
+    private void ShowContextMenu(FrameworkElement target, Action<ContextMenu> populate)
+    {
+        var menu = new ContextMenu();
+        populate(menu);
+        if (menu.Items.Count > 0) menu.Items.Add(new Separator());
+        DockWindow.Option(menu, L("任务管理器", "Task Manager"), () => OpenSystemTarget("taskmgr.exe"));
+        if (!string.IsNullOrWhiteSpace(_updateTag))
+        {
+            var upd = DockWindow.Option(menu,
+                L($"● 发现新版本 {_updateTag}（点击更新）", $"● New version {_updateTag} (Update)"),
+                () => _dock.OpenSettings(6));
+            upd.Foreground = new SolidColorBrush(Color.FromRgb(220, 38, 38));
+        }
+        DockWindow.Option(menu, L("TuckDock 设置", "TuckDock Settings"), () => _dock.OpenSettings());
+        _dock.ShowMenu(menu, target);
+    }
+
+    private static void OpenSystemTarget(string target)
+    {
+        if (ItemLauncher.TryOpenViaExplorer(target, "", "")) return;
+        try { Process.Start(new ProcessStartInfo(target) { UseShellExecute = true }); }
+        catch (Exception ex) { LogService.Warn($"无法打开 {target}：{ex.Message}"); }
     }
 
     internal void Apply(bool preview)
     {
         IsHitTestVisible = !preview;
-        _dock.StyleFrame(_frame);
-        foreach (Border button in ((StackPanel)_frame.Child).Children)
-        {
-            TextBlock? text = button.Child as TextBlock ?? (button == _settingsButton ? _settingsGlyph : null);
-            if (text == null) continue;
-            text.Foreground = _dock.IconInk;
-            text.Effect = _dock.IconInk == Brushes.White ? new System.Windows.Media.Effects.DropShadowEffect
-                { BlurRadius = 4, ShadowDepth = 1, Opacity = .65 } : null;
-        }
+        RefreshSurface();
         var settings = _dock.Settings;
         _hide.Preferences = settings;
         _hide.Smart = settings.StatusMode == 0 && settings.SmartHide;
@@ -110,8 +167,22 @@ internal sealed class StatusWindow : Window
         if (!IsLoaded || !_hide.Enabled) _hide.Expand(false);
         UpdateStatus();
         _hide.PositionAtBottom();
-        ShellActions.Glass(this, _dock.Settings);
+        _dock.ApplyGlass(this, _hide.IsOverWindow);
         if (!preview) _timer.Start();
+    }
+
+    private void RefreshSurface()
+    {
+        _dock.StyleFrame(_frame, _hide.IsOverWindow);
+        _settingsButton.ToolTip = L("Windows 设置", "Windows Settings");
+        foreach (Border button in ((StackPanel)_frame.Child).Children)
+        {
+            if (button.Child is not TextBlock text) continue;
+            text.Foreground = _dock.IconInk;
+            text.Effect = _dock.IconInk == Brushes.White ? new System.Windows.Media.Effects.DropShadowEffect
+                { BlurRadius = 4, ShadowDepth = 1, Opacity = .65 } : null;
+        }
+        if (IsLoaded) _dock.ApplyGlass(this, _hide.IsOverWindow);
     }
 
     private void UpdateStatus()
@@ -134,13 +205,9 @@ internal sealed class StatusWindow : Window
         _sound.ToolTip = level == -1 ? L("已静音", "Muted") : level.HasValue ? level + "%" : L("音量不可用", "Volume unavailable");
     }
 
-    /// <summary>同步状态区齿轮按钮右上角的新版本小红点与提示。</summary>
+    /// <summary>同步状态区右键菜单中的新版本提示（右下角齿轮已改为 Windows 设置，不再叠加红点）。</summary>
     internal void SetUpdateBadge(string? versionTag)
     {
-        bool hasUpdate = !string.IsNullOrWhiteSpace(versionTag);
-        _settingsBadge.Visibility = hasUpdate ? Visibility.Visible : Visibility.Collapsed;
-        _settingsButton.ToolTip = hasUpdate
-            ? L($"设置（发现新版本 {versionTag}）", $"Settings (Update {versionTag})")
-            : T("tray.settings");
+        _updateTag = string.IsNullOrWhiteSpace(versionTag) ? null : versionTag!.Trim();
     }
 }
