@@ -27,11 +27,16 @@ internal static class AppCatalog
     {
         string term = query.Trim();
         if (term.Length == 0) return new List<DockItem>();
-        return DockTree.Leaves(catalog)
+        var matches = DockTree.Leaves(catalog)
             .Where(i => i.Name.IndexOf(term, StringComparison.OrdinalIgnoreCase) >= 0)
-            .OrderByDescending(i => i.Name.StartsWith(term, StringComparison.OrdinalIgnoreCase))
+            .OrderBy(i => i.IsMissing)
+            .ThenByDescending(i => i.Name.StartsWith(term, StringComparison.OrdinalIgnoreCase))
             .ThenBy(i => i.Name, StringComparer.CurrentCultureIgnoreCase)
             .ToList();
+        var validNames = new HashSet<string>(
+            matches.Where(i => !i.IsMissing).Select(i => i.Name.Trim()),
+            StringComparer.OrdinalIgnoreCase);
+        return matches.Where(i => !i.IsMissing || !validNames.Contains(i.Name.Trim())).ToList();
     }
 
     /// <summary>生成应用的真实目标去重键：.url 按 URL，.lnk/.exe 按目标程序（宿主带参时拼参数），其余回退路径。</summary>
@@ -62,15 +67,23 @@ internal static class AppCatalog
         return "path:" + trimmed;
     }
 
-    /// <summary>跨「我的应用」与「全部应用（开始菜单源）」联合搜索，按路径与真实目标双重去重且「我的应用」排在前面。</summary>
+    /// <summary>
+    /// 跨「我的应用」与「全部应用（开始菜单源）」联合搜索：
+    /// 1) 有效项按路径与真实目标去重，「我的应用」有效项排在最前；
+    /// 2) 若存在同名有效条目，自动隐藏同名的失效灰条目（避免坏项与好项重复出现）；
+    /// 3) 其余无同名替代的失效条目排在所有有效项之后，不再抢占首项与回车启动位。
+    /// </summary>
     internal static List<DockItem> SearchCombined(List<DockItem> catalog, IEnumerable<ScanEntry> source, string query, bool includeAuxiliary = false)
     {
         string term = query.Trim();
         if (term.Length == 0) return new List<DockItem>();
 
         var mine = Search(catalog, term);
-        var seenPaths = new HashSet<string>(mine.Select(i => i.Path), StringComparer.OrdinalIgnoreCase);
-        var seenTargets = new HashSet<string>(mine.Select(i => TargetKey(i.Path)).Where(k => k.Length > 0), StringComparer.OrdinalIgnoreCase);
+        var mineValid = mine.Where(i => !i.IsMissing).ToList();
+        var mineMissing = mine.Where(i => i.IsMissing).ToList();
+
+        var seenPaths = new HashSet<string>(mineValid.Select(i => i.Path), StringComparer.OrdinalIgnoreCase);
+        var seenTargets = new HashSet<string>(mineValid.Select(i => TargetKey(i.Path)).Where(k => k.Length > 0), StringComparer.OrdinalIgnoreCase);
         var extra = source
             .Where(e => (includeAuxiliary || !e.IsAuxiliary) &&
                         e.Name.IndexOf(term, StringComparison.OrdinalIgnoreCase) >= 0 &&
@@ -78,10 +91,35 @@ internal static class AppCatalog
                         seenTargets.Add(TargetKey(e.Path)))
             .OrderByDescending(e => e.Name.StartsWith(term, StringComparison.OrdinalIgnoreCase))
             .ThenBy(e => e.Name, StringComparer.CurrentCultureIgnoreCase)
-            .Select(e => e.ToItem());
+            .Select(e => e.ToItem())
+            .ToList();
 
-        mine.AddRange(extra);
-        return mine;
+        var validNames = new HashSet<string>(
+            mineValid.Select(i => i.Name.Trim()).Concat(extra.Select(i => i.Name.Trim())),
+            StringComparer.OrdinalIgnoreCase);
+
+        var result = new List<DockItem>(mineValid.Count + extra.Count + mineMissing.Count);
+        result.AddRange(mineValid);
+        result.AddRange(extra);
+        result.AddRange(mineMissing.Where(i => !validNames.Contains(i.Name.Trim())));
+        return result;
+    }
+
+    /// <summary>清理清单中已失效（IsMissing）的叶子条目（仅移出清单，不删磁盘文件，不删已有分组）。</summary>
+    internal static int RemoveMissing(List<DockItem> catalog)
+    {
+        int removed = 0;
+        void Walk(List<DockItem> list)
+        {
+            for (int i = list.Count - 1; i >= 0; i--)
+            {
+                var item = list[i];
+                if (item.IsGroup) Walk(item.Children!);
+                else if (item.IsMissing) { list.RemoveAt(i); removed++; }
+            }
+        }
+        Walk(catalog);
+        return removed;
     }
 
     internal static DockItem? ForPin(DockItem item, List<DockItem> pins, Func<string, string> resolve)

@@ -453,6 +453,14 @@ internal sealed class AppCenterWindow : Window
             Dialog(() => _dock.Rename(new DockItem { Name = T("group.default"), Children = new() }, true, CurrentMine, owner: this));
             Refresh();
         });
+        int missingCount = DockTree.Leaves(_dock.Catalog).Count(i => i.IsMissing);
+        if (missingCount > 0)
+        {
+            menu.Items.Add(new Separator());
+            DockWindow.Option(menu,
+                L($"清理失效项（{missingCount}）", $"Clean up missing items ({missingCount})"),
+                () => _dock.ChangeCatalog(() => AppCatalog.RemoveMissing(_dock.Catalog)));
+        }
         _menu = true;
         menu.PlacementTarget = _addBtn;
         menu.Placement = PlacementMode.Bottom;
@@ -569,6 +577,7 @@ internal sealed class AppCenterWindow : Window
 
     private void RenderSearch(int generation)
     {
+        foreach (var leaf in DockTree.Leaves(_dock.Catalog)) leaf.RefreshAvailability();
         var results = AppCatalog.SearchCombined(_dock.Catalog, _sourceEntries, _query.Text, _showAux);
         _back.Visibility = Visibility.Visible;
         _section.Text = L($"搜索结果   {results.Count}", $"Results   {results.Count}");
@@ -988,6 +997,13 @@ internal sealed class AppCenterWindow : Window
             }
             if (groups.HasItems) menu.Items.Add(groups);
             menu.Items.Add(new Separator());
+            if (!item.IsGroup && item.IsMissing)
+            {
+                int missingCount = DockTree.Leaves(_dock.Catalog).Count(i => i.IsMissing);
+                if (missingCount > 1)
+                    Add(L($"清理全部失效项（{missingCount}）", $"Clean up all missing items ({missingCount})"),
+                        () => _dock.ChangeCatalog(() => AppCatalog.RemoveMissing(_dock.Catalog)));
+            }
             if (item.IsGroup)
             {
                 Add(L("解散文件夹", "Dissolve folder"), () => _dock.ChangeCatalog(() => DockTree.Dissolve(source, item)));

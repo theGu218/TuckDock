@@ -952,6 +952,7 @@ internal static class TestRunner
         Run("v1.3.0 AppWindow_SameInstallTreeAndMatching", AppWindowSameInstallTreeAndMatching);
         Run("v1.3.0 Backdrop_OptInAndWindowOverlap", BackdropOptInAndWindowOverlap);
         Run("v1.3.0 Avoidance_IgnoresClickThroughOverlays", AvoidanceIgnoresClickThroughOverlays);
+        Run("v1.3.1 Catalog_SearchHidesMissingDuplicateAndDemotesMissing", CatalogSearchHidesMissingDuplicateAndDemotesMissing);
 
         Console.WriteLine();
         Console.WriteLine($"PASSED: {_passed}  FAILED: {_failed}");
@@ -2563,5 +2564,31 @@ internal static class TestRunner
             "正常可见的半透明/实体分层窗口应保留遮挡判定");
         Assert(!DockAvoidance.IsIgnoredOverlay(0x200100, false, 255),
             "普通应用窗口（如浏览器/IDE）应保留遮挡判定");
+    }
+
+    private static void CatalogSearchHidesMissingDuplicateAndDemotesMissing()
+    {
+        var mine = new List<DockItem>
+        {
+            new() { Name = "崩坏：星穹铁道", Path = @"C:\missing\hsr_old.lnk", IsMissing = true },
+            new() { Name = "崩坏旧工具", Path = @"C:\missing\old_tool.lnk", IsMissing = true },
+            new() { Name = "游戏组", Children = new List<DockItem> { new() { Name = "崩坏测试", Path = @"C:\missing\nested.lnk", IsMissing = true } } },
+        };
+        var source = new List<ScanEntry>
+        {
+            new() { Name = "崩坏：星穹铁道", Path = @"C:\StartMenu\hsr.lnk", Category = ScanCategory.Recommended },
+        };
+
+        var results = AppCatalog.SearchCombined(mine, source, "崩坏", includeAuxiliary: false);
+        Assert(results.Count == 3, "同名失效项应被有效项隐藏，保留 1 个有效项与 2 个不同名失效项：" + results.Count);
+        Assert(!results[0].IsMissing && results[0].Path == @"C:\StartMenu\hsr.lnk",
+            "有效项必须排在第一位，不得被失效灰项抢占首项");
+        Assert(results[1].IsMissing && results[2].IsMissing,
+            "无同名替代的失效项应降权排在所有有效项之后");
+
+        int removed = AppCatalog.RemoveMissing(mine);
+        Assert(removed == 3, "RemoveMissing 应清理全部 3 个失效叶子（含嵌套分组内）");
+        Assert(mine.Count == 1 && mine[0].IsGroup && mine[0].Children!.Count == 0,
+            "清理失效项不删除已有分组壳");
     }
 }
