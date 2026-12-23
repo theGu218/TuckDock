@@ -953,6 +953,7 @@ internal static class TestRunner
         Run("v1.3.0 Backdrop_OptInAndWindowOverlap", BackdropOptInAndWindowOverlap);
         Run("v1.3.0 Avoidance_IgnoresClickThroughOverlays", AvoidanceIgnoresClickThroughOverlays);
         Run("v1.3.1 Catalog_SearchHidesMissingDuplicateAndDemotesMissing", CatalogSearchHidesMissingDuplicateAndDemotesMissing);
+        Run("v1.3.1 DragDrop_RelocateFromFolderToRoot", DragDropRelocateFromFolderToRoot);
 
         Console.WriteLine();
         Console.WriteLine($"PASSED: {_passed}  FAILED: {_failed}");
@@ -2590,5 +2591,20 @@ internal static class TestRunner
         Assert(removed == 3, "RemoveMissing 应清理全部 3 个失效叶子（含嵌套分组内）");
         Assert(mine.Count == 1 && mine[0].IsGroup && mine[0].Children!.Count == 0,
             "清理失效项不删除已有分组壳");
+    }
+
+    private static void DragDropRelocateFromFolderToRoot()
+    {
+        var game = new DockItem { Name = "崩坏：星穹铁道", Path = @"C:\Desktop\hsr.lnk" };
+        var watchFolder = new DockItem { Name = "桌面新增", Children = new List<DockItem> { game } };
+        var other = new DockItem { Name = "Edge", Path = "msedge.exe" };
+        var root = new List<DockItem> { watchFolder, other };
+
+        // 从子文件夹智能移位到主栏末尾：不应重复且应出现在主栏顶层
+        bool moved = DockTree.Move(watchFolder.Children!, game, root, root.Count, null, "分组");
+        Assert(moved, "应允许把已收录进文件夹的条目直接移到主栏");
+        Assert(root.Count == 3 && root[2] == game, "移位后条目应位于主栏末尾");
+        Assert(watchFolder.Children!.Count == 0, "原文件夹中不再重复保留该条目");
+        Assert(DockTree.Leaves(root).Count(i => i.Path == game.Path) == 1, "整棵树内不产生重复固定项");
     }
 }

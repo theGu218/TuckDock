@@ -441,8 +441,9 @@ public partial class DockWindow
         }
     }
 
-    private void ShowFeedback(string text, Border tile, int durationMs)
+    internal void ShowFeedback(string text, Border tile, int durationMs)
     {
+        if (_preview || !IsVisible) return;
         if (_feedback != null) _feedback.IsOpen = false;
         var tip = _feedback = new ToolTip { Content = text,
             PlacementTarget = Window.GetWindow(tile) == this ? tile : _frame,

@@ -26,6 +26,41 @@ public partial class DockWindow
             string.Equals(ShortcutExport.Resolve(i.Path), resolved, StringComparison.OrdinalIgnoreCase));
     }
 
+    /// <summary>定位已固定条目所在的容器列表与所属文件夹名（位于主栏顶层时 folderName 为 null）。</summary>
+    internal (List<DockItem>? ParentList, string? FolderName) LocatePin(DockItem target)
+    {
+        (List<DockItem>?, string?) Walk(List<DockItem> list, string? folderName)
+        {
+            if (list.Contains(target)) return (list, folderName);
+            foreach (var item in list)
+            {
+                if (item.Children is { } children)
+                {
+                    var found = Walk(children, item.Name);
+                    if (found.Item1 != null) return found;
+                }
+            }
+            return (null, null);
+        }
+        return Walk(_items, null);
+    }
+
+    /// <summary>查找指定列表对应的顶层/嵌套文件夹名（主栏顶层返回 null）。</summary>
+    internal string? FolderNameForList(List<DockItem> targetList)
+    {
+        if (targetList == _items) return null;
+        string? Walk(List<DockItem> list)
+        {
+            foreach (var item in list)
+            {
+                if (item.Children == targetList) return item.Name;
+                if (item.Children is { } children && Walk(children) is { } nested) return nested;
+            }
+            return null;
+        }
+        return Walk(_items);
+    }
+
     private void ForgetPin(string path)
     {
         var resolved = ShortcutExport.Resolve(path);

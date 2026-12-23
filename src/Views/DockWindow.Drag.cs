@@ -137,11 +137,38 @@ public partial class DockWindow
         }
     }
 
-    private void Import(string[] paths, List<DockItem> dest, int index, DockItem? target)
+    private void Import(string[] paths, List<DockItem> dest, int index, DockItem? target) =>
+        ImportCore(paths, dest, index, target, null);
+
+    private void ImportCore(string[] paths, List<DockItem> dest, int index, DockItem? target, Border? anchor)
     {
-        var files = paths.Where(p => !string.IsNullOrWhiteSpace(p) && Path.IsPathRooted(p) &&
-            FindPin(p) == null).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-        if (files.Length == 0) { System.Media.SystemSounds.Beep.Play(); return; }
+        var unique = paths.Where(p => !string.IsNullOrWhiteSpace(p) && Path.IsPathRooted(p))
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        var fresh = new List<string>();
+        var existing = new List<DockItem>();
+        foreach (string p in unique)
+        {
+            if (FindPin(p) is { } pin)
+            {
+                if (!existing.Contains(pin)) existing.Add(pin);
+            }
+            else fresh.Add(p);
+        }
+
+        Border tipAnchor = anchor ?? _frame;
+        if (fresh.Count == 0)
+        {
+            if (existing.Count == 0)
+            {
+                ShowFeedback(L(
+                    "无法拖入：仅支持本地文件、文件夹或快捷方式",
+                    "Cannot pin: only local files, folders, or shortcuts are supported"), tipAnchor, 2800);
+                return;
+            }
+            HandleExistingImport(existing, dest, index, target, tipAnchor);
+            return;
+        }
+
         var collected = new List<(string DesktopPath, string StoredPath)>();
         Edit(() => {
             if (target != null)
@@ -155,7 +182,7 @@ public partial class DockWindow
                 dest = target.Children!;
                 index = dest.Count;
             }
-            foreach (string file in files)
+            foreach (string file in fresh)
             {
                 ForgetPin(file);
                 string path = Settings.Collect ? _store.Collect(file) : file;
@@ -176,6 +203,73 @@ public partial class DockWindow
             if (!File.Exists(desktopPath) && File.Exists(storedPath) && _store.Stored(storedPath))
                 RememberCollectedShortcut(desktopPath, storedPath);
         }
+        if (existing.Count > 0)
+        {
+            ShowFeedback(L(
+                $"已添加 {fresh.Count} 项，另有 {existing.Count} 项已固定在 Dock 中已跳过",
+                $"Pinned {fresh.Count} item(s); skipped {existing.Count} already pinned"), tipAnchor, 2600);
+        }
+    }
+
+    /// <summary>
+    /// 处理拖入已固定项目：若原条目位于其他文件夹或拖到新目标分组，则智能移位到放手处并提示；
+    /// 若已在当前位置，则不重复添加，并用清晰气泡说明所在位置，替代无提示的报错音。
+    /// </summary>
+    private void HandleExistingImport(List<DockItem> existing, List<DockItem> dest, int index, DockItem? target, Border tipAnchor)
+    {
+        int moved = 0;
+        string? movedName = null, fromFolder = null, toFolder = target?.IsGroup == true ? target.Name : FolderNameForList(dest);
+        var movedList = new List<(DockItem Pin, List<DockItem> Parent, string? OldFolder)>();
+        foreach (var pin in existing)
+        {
+            var (parent, oldFolder) = LocatePin(pin);
+            if (parent == null) continue;
+            bool shouldMove = parent != dest || (target != null && target != pin);
+            if (shouldMove) movedList.Add((pin, parent, oldFolder));
+        }
+
+        if (movedList.Count > 0)
+        {
+            Edit(() => {
+                DockItem? mergeTarget = target;
+                int insertAt = index;
+                foreach (var (pin, parent, oldFolder) in movedList)
+                {
+                    if (!DockTree.Move(parent, pin, dest, insertAt, mergeTarget, T("group.default"))) continue;
+                    moved++;
+                    movedName ??= pin.Name;
+                    fromFolder ??= oldFolder;
+                    if (mergeTarget != null && !mergeTarget.IsGroup)
+                    {
+                        // 首次与单个图标合并后生成了新分组，后续条目归入同一新分组。
+                        int groupIdx = dest.FindIndex(i => i.IsGroup && i.Children != null && i.Children.Contains(pin));
+                        if (groupIdx >= 0) mergeTarget = dest[groupIdx];
+                    }
+                    else if (mergeTarget == null) insertAt = Math.Min(dest.Count, insertAt + 1);
+                }
+            });
+            if (moved > 0)
+            {
+                string destLabel = toFolder != null ? L($"「{toFolder}」", $"\"{toFolder}\"") : L("主栏", "Dock");
+                string msg = moved == 1 && movedName != null
+                    ? (fromFolder != null
+                        ? L($"已将「{movedName}」从「{fromFolder}」移到{destLabel}", $"Moved \"{movedName}\" from \"{fromFolder}\" to {destLabel}")
+                        : L($"已将「{movedName}」移到{destLabel}", $"Moved \"{movedName}\" to {destLabel}"))
+                    : L($"已将 {moved} 个已固定项移到{destLabel}", $"Moved {moved} pinned item(s) to {destLabel}");
+                ShowFeedback(msg, tipAnchor, 2600);
+                return;
+            }
+        }
+
+        // 已在目标位置：清晰告知用户所在位置，避免“有蓝线但一声报错进不去”的困惑。
+        var first = existing[0];
+        var (_, locFolder) = LocatePin(first);
+        string reason = existing.Count == 1
+            ? (locFolder != null
+                ? L($"「{first.Name}」已在「{locFolder}」文件夹中，无需重复添加", $"\"{first.Name}\" is already in folder \"{locFolder}\"")
+                : L($"「{first.Name}」已固定在主栏中，无需重复添加", $"\"{first.Name}\" is already pinned to the Dock"))
+            : L($"这 {existing.Count} 项都已固定在 Dock 中，无需重复添加", $"All {existing.Count} item(s) are already pinned to the Dock");
+        ShowFeedback(reason, tipAnchor, 2800);
     }
 
     /// <summary>
@@ -279,8 +373,12 @@ public partial class DockWindow
         {
             e.Handled = true;
             e.Effects = DragDropEffects.None;
-            if ((e.AllowedEffects & DragDropEffects.Copy) == 0 ||
-                (_dragged == null && _catalogDrag == null && !e.Data.GetDataPresent(DataFormats.FileDrop))) return;
+            bool externalFile = _dragged == null && _catalogDrag == null && e.Data.GetDataPresent(DataFormats.FileDrop);
+            DragDropEffects effect = (e.AllowedEffects & DragDropEffects.Copy) != 0 ? DragDropEffects.Copy
+                : externalFile && (e.AllowedEffects & DragDropEffects.Link) != 0 ? DragDropEffects.Link
+                : externalFile && (e.AllowedEffects & DragDropEffects.Move) != 0 ? DragDropEffects.Move
+                : DragDropEffects.None;
+            if (effect == DragDropEffects.None || (_dragged == null && _catalogDrag == null && !externalFile)) return;
             int index = list.Count;
             DockItem? merge = null;
             if (tile != null && item != null)
@@ -303,7 +401,7 @@ public partial class DockWindow
                 tile.Background = merge != null ? Brushes.LightSkyBlue : DockPanel.HitSurface;
             }
             else ClearHint();
-            e.Effects = DragDropEffects.Copy;
+            e.Effects = effect;
             if (!drop) return;
             ClearHint();
             if (_catalogDrag != null)
@@ -312,10 +410,10 @@ public partial class DockWindow
             {
                 if (_dragged == item) return;
                 if (merge != null && merge.IsFolder && TryArchive(_dragged, merge)) return;
-                if (_source == _overflowRunning) Import(new[] { _dragged.Path }, list, index, merge);
+                if (_source == _overflowRunning) ImportCore(new[] { _dragged.Path }, list, index, merge, tile);
                 else Edit(() => DockTree.Move(_source, _dragged, list, index, merge, T("group.default")));
             }
-            else if (e.Data.GetData(DataFormats.FileDrop) is string[] paths) Import(paths, list, index, merge);
+            else if (e.Data.GetData(DataFormats.FileDrop) is string[] paths) ImportCore(paths, list, index, merge, tile);
         }
         host.DragEnter += (_, e) => Handle(e, false);
         host.DragOver += (_, e) => Handle(e, false);
