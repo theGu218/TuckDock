@@ -1,0 +1,215 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: '仅构建、测试与打包演练，不创建 GitHub Release'
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Verify version metadata
+        id: meta
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $csproj = [xml](Get-Content -LiteralPath '.\TuckDock.csproj' -Raw -Encoding UTF8)
+          $ver = $csproj.Project.PropertyGroup.Version.Trim()
+          $fileVer = $csproj.Project.PropertyGroup.FileVersion.Trim()
+          $iss = Get-Content -LiteralPath '.\installer.iss' -Raw -Encoding UTF8
+          if (-not $iss.Contains('#define AppVersion "' + $ver + '"')) {
+            throw "installer.iss AppVersion does not match TuckDock.csproj Version ($ver)"
+          }
+          if (-not $iss.Contains('#define NumericVersion "' + $fileVer + '"')) {
+            throw "installer.iss NumericVersion does not match TuckDock.csproj FileVersion ($fileVer)"
+          }
+
+          $isTag = '${{ github.ref_type }}' -eq 'tag'
+          $tag = if ($isTag) { '${{ github.ref_name }}' } else { "v$ver" }
+          if ($isTag -and $tag -ne "v$ver") {
+            throw "Git tag ($tag) does not match TuckDock.csproj Version (v$ver)"
+          }
+
+          $dryRun = (-not $isTag) -or ('${{ inputs.dry_run }}' -eq 'true')
+          $prerelease = $tag.Contains('-')
+          Write-Host "Version=$ver FileVersion=$fileVer Tag=$tag DryRun=$dryRun Prerelease=$prerelease"
+          "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "dry_run=$($dryRun.ToString().ToLowerInvariant())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "prerelease=$($prerelease.ToString().ToLowerInvariant())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Build
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
+          $exe = '.\bin\TuckDock.exe'
+          if (-not (Test-Path $exe)) { throw 'bin\TuckDock.exe not produced' }
+          $pv = (Get-Item $exe).VersionInfo.ProductVersion.Split('+')[0]
+          if ($pv -ne '${{ steps.meta.outputs.version }}') {
+            throw "ProductVersion mismatch: got $pv, expected ${{ steps.meta.outputs.version }}"
+          }
+          Write-Host "BUILD VERIFIED: $exe ($pv)"
+
+      - name: Unit tests (headless)
+        shell: pwsh
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\run-tests.ps1
+
+      - name: Ensure Inno Setup (with ChineseSimplified.isl) and compile installer
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          function Find-Iscc {
+            $candidates = @(
+              'C:\Program Files (x86)\Inno Setup 7\ISCC.exe',
+              'C:\Program Files\Inno Setup 7\ISCC.exe',
+              'C:\Program Files (x86)\Inno Setup 6\ISCC.exe',
+              'C:\Program Files\Inno Setup 6\ISCC.exe'
+            )
+            foreach ($c in $candidates) {
+              if (Test-Path $c) { return $c }
+            }
+            $cmd = Get-Command ISCC.exe -ErrorAction SilentlyContinue
+            if ($cmd) { return $cmd.Source }
+            return $null
+          }
+
+          $iscc = Find-Iscc
+          $hasCn = $iscc -and (Test-Path (Join-Path (Split-Path $iscc -Parent) 'Languages\ChineseSimplified.isl'))
+          if (-not $hasCn) {
+            Write-Host 'Installing latest Inno Setup via Chocolatey to ensure ChineseSimplified.isl...'
+            choco install innosetup -y --no-progress
+            if ($LASTEXITCODE -ne 0) { throw "choco install innosetup failed ($LASTEXITCODE)" }
+            $iscc = Find-Iscc
+          }
+          if (-not $iscc) { throw 'ISCC.exe not found' }
+          $cnIsl = Join-Path (Split-Path $iscc -Parent) 'Languages\ChineseSimplified.isl'
+          if (-not (Test-Path $cnIsl)) { throw "ChineseSimplified.isl missing next to $iscc" }
+          Write-Host "Using ISCC: $iscc (ChineseSimplified.isl present)"
+
+          # 先编译安装包，再跑 publish.ps1，确保 SHA256SUMS.txt 同时包含 ZIP 和 EXE 两行
+          & $iscc .\installer.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC.exe failed with exit code $LASTEXITCODE" }
+
+      - name: Package portable ZIP and SHA256SUMS.txt
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\publish.ps1
+          $ver = '${{ steps.meta.outputs.version }}'
+          $zip = ".\dist\TuckDock-$ver-portable.zip"
+          $setup = ".\dist\TuckDock-$ver-setup.exe"
+          $sums = '.\dist\SHA256SUMS.txt'
+          foreach ($f in @($zip, $setup, $sums)) {
+            if (-not (Test-Path $f) -or (Get-Item $f).Length -eq 0) { throw "Missing or empty release artifact: $f" }
+          }
+          $lines = @(Get-Content $sums | Where-Object { $_.Trim().Length -gt 0 })
+          if ($lines.Count -ne 2) { throw "Expected 2 checksum lines (zip + exe), got $($lines.Count)" }
+          foreach ($line in $lines) {
+            $parts = $line -split '\s+', 2
+            $expectedHash = $parts[0].Trim().ToLowerInvariant()
+            $fileName = $parts[1].Trim()
+            $actualHash = (Get-FileHash -LiteralPath (Join-Path '.\dist' $fileName) -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actualHash -ne $expectedHash) { throw "SHA-256 mismatch for $fileName" }
+          }
+          Write-Host '=== Verified SHA256SUMS.txt ==='
+          Get-Content $sums
+
+      - name: Extract release notes from CHANGELOG.md
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ver = '${{ steps.meta.outputs.version }}'
+          $tag = '${{ steps.meta.outputs.tag }}'
+          $lines = Get-Content -LiteralPath '.\CHANGELOG.md' -Encoding UTF8
+          $pattern = '^## \[' + [regex]::Escape($ver) + '\]'
+          $body = New-Object System.Collections.Generic.List[string]
+          $capturing = $false
+          foreach ($line in $lines) {
+            if ($line -match $pattern) { $capturing = $true; continue }
+            if ($capturing -and $line -match '^## \[') { break }
+            if ($capturing) { $body.Add($line) }
+          }
+          $section = ($body -join "`n").Trim()
+          if (-not $section) {
+            $section = "TuckDock $tag 发布，完整变更记录请查看 [CHANGELOG.md](https://github.com/${{ github.repository }}/blob/main/CHANGELOG.md)。"
+          }
+          $notes = @"
+## TuckDock $tag
+
+$section
+
+### 下载与校验
+
+- **便携免安装版**：``TuckDock-$ver-portable.zip``（解压到固定目录直接双击运行）
+- **标准安装版**：``TuckDock-$ver-setup.exe``（支持覆盖升级，保留全部个人配置与固定应用）
+- **SHA-256 校验**：请核对附件 ``SHA256SUMS.txt``；已安装旧版（v1.1.0+）的用户也可直接在「设置 → 关于与诊断」点击一键更新。
+"@
+          [System.IO.File]::WriteAllText((Join-Path (Get-Location) 'dist\release-notes.md'), $notes, (New-Object System.Text.UTF8Encoding($false)))
+          Write-Host '=== Extracted release notes ==='
+          Get-Content '.\dist\release-notes.md'
+
+      - name: Upload release bundle artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TuckDock-${{ steps.meta.outputs.tag }}-bundle
+          path: |
+            dist/TuckDock-${{ steps.meta.outputs.version }}-portable.zip
+            dist/TuckDock-${{ steps.meta.outputs.version }}-setup.exe
+            dist/SHA256SUMS.txt
+            dist/release-notes.md
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: steps.meta.outputs.dry_run == 'false'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ver = '${{ steps.meta.outputs.version }}'
+          $tag = '${{ steps.meta.outputs.tag }}'
+          $assets = @(
+            ".\dist\TuckDock-$ver-portable.zip",
+            ".\dist\TuckDock-$ver-setup.exe",
+            ".\dist\SHA256SUMS.txt"
+          )
+          $ErrorActionPreference = 'Continue'
+          & gh release view $tag 2>&1 | Out-Null
+          $exists = ($LASTEXITCODE -eq 0)
+          $ErrorActionPreference = 'Stop'
+
+          if ($exists) {
+            Write-Host "Release $tag already exists, updating notes and clobbering assets..."
+            & gh release upload $tag @assets --clobber
+            if ($LASTEXITCODE -ne 0) { throw "gh release upload failed ($LASTEXITCODE)" }
+            & gh release edit $tag --title "TuckDock $tag" --notes-file '.\dist\release-notes.md'
+            if ($LASTEXITCODE -ne 0) { throw "gh release edit failed ($LASTEXITCODE)" }
+          } else {
+            $argsList = @('release', 'create', $tag) + $assets + @('--title', "TuckDock $tag", '--notes-file', '.\dist\release-notes.md')
+            if ('${{ steps.meta.outputs.prerelease }}' -eq 'true') { $argsList += '--prerelease' }
+            & gh @argsList
+            if ($LASTEXITCODE -ne 0) { throw "gh release create failed ($LASTEXITCODE)" }
+          }
+          Write-Host "GITHUB RELEASE PUBLISHED: $tag"
