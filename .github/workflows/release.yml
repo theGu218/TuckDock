@@ -96,17 +96,24 @@ jobs:
           }
 
           $iscc = Find-Iscc
-          $hasCn = $iscc -and (Test-Path (Join-Path (Split-Path $iscc -Parent) 'Languages\ChineseSimplified.isl'))
-          if (-not $hasCn) {
-            Write-Host 'Installing latest Inno Setup via Chocolatey to ensure ChineseSimplified.isl...'
+          if (-not $iscc) {
+            Write-Host 'ISCC.exe not found, installing Inno Setup via Chocolatey...'
             choco install innosetup -y --no-progress
             if ($LASTEXITCODE -ne 0) { throw "choco install innosetup failed ($LASTEXITCODE)" }
             $iscc = Find-Iscc
           }
           if (-not $iscc) { throw 'ISCC.exe not found' }
-          $cnIsl = Join-Path (Split-Path $iscc -Parent) 'Languages\ChineseSimplified.isl'
-          if (-not (Test-Path $cnIsl)) { throw "ChineseSimplified.isl missing next to $iscc" }
-          Write-Host "Using ISCC: $iscc (ChineseSimplified.isl present)"
+          $langDir = Join-Path (Split-Path $iscc -Parent) 'Languages'
+          $cnIsl = Join-Path $langDir 'ChineseSimplified.isl'
+          if (-not (Test-Path $cnIsl)) {
+            Write-Host "Downloading official ChineseSimplified.isl (6.5.0+) to $cnIsl..."
+            New-Item -ItemType Directory -Force -Path $langDir | Out-Null
+            Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/jrsoftware/issrc/main/Files/Languages/ChineseSimplified.isl' -OutFile $cnIsl
+          }
+          if (-not (Test-Path $cnIsl) -or (Get-Item $cnIsl).Length -eq 0) {
+            throw "ChineseSimplified.isl missing or empty at $cnIsl"
+          }
+          Write-Host "Using ISCC: $iscc (ChineseSimplified.isl ready)"
 
           # 先编译安装包，再跑 publish.ps1，确保 SHA256SUMS.txt 同时包含 ZIP 和 EXE 两行
           & $iscc .\installer.iss
