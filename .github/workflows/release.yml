@@ -155,17 +155,18 @@ jobs:
           if (-not $section) {
             $section = "TuckDock $tag 发布，完整变更记录请查看 [CHANGELOG.md](https://github.com/${{ github.repository }}/blob/main/CHANGELOG.md)。"
           }
-          $notes = @"
-## TuckDock $tag
-
-$section
-
-### 下载与校验
-
-- **便携免安装版**：``TuckDock-$ver-portable.zip``（解压到固定目录直接双击运行）
-- **标准安装版**：``TuckDock-$ver-setup.exe``（支持覆盖升级，保留全部个人配置与固定应用）
-- **SHA-256 校验**：请核对附件 ``SHA256SUMS.txt``；已安装旧版（v1.1.0+）的用户也可直接在「设置 → 关于与诊断」点击一键更新。
-"@
+          $notesLines = @(
+            "## TuckDock $tag"
+            ""
+            $section
+            ""
+            "### 下载与校验"
+            ""
+            "- **便携免安装版**：``TuckDock-$ver-portable.zip``（解压到固定目录直接双击运行）"
+            "- **标准安装版**：``TuckDock-$ver-setup.exe``（支持覆盖升级，保留全部个人配置与固定应用）"
+            "- **SHA-256 校验**：请核对附件 ``SHA256SUMS.txt``；已安装旧版（v1.1.0+）的用户也可直接在「设置 → 关于与诊断」点击一键更新。"
+          )
+          $notes = $notesLines -join "`n"
           [System.IO.File]::WriteAllText((Join-Path (Get-Location) 'dist\release-notes.md'), $notes, (New-Object System.Text.UTF8Encoding($false)))
           Write-Host '=== Extracted release notes ==='
           Get-Content '.\dist\release-notes.md'
