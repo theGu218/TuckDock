@@ -1,5 +1,12 @@
 # 验证记录
 
+## 2026-12-23 · v1.3.1 补丁验证（应用中心搜索去重清理失效项 + 桌面拖入智能移位与原因提示）
+
+- **原子提交 1（应用中心搜索隐藏同名失效重复项 + 失效项降权 + 一键清理失效项）**：`fe7d3be` — [CI Run 51352286804](https://github.com/theGu218/TuckDock/actions/runs/51352286804) `success`
+  - 单元测试：`PASSED: 139  FAILED: 0`（新增 `v1.3.1 Catalog_SearchHidesMissingDuplicateAndDemotesMissing`）；`probe/catalog.ps1` **25/25 PASS**。
+- **原子提交 2（桌面拖入已固定项目跨分组智能移位 + 明确原因气泡提示）**：`1037191` — [CI Run 51353102961](https://github.com/theGu218/TuckDock/actions/runs/51353102961) `success`
+  - 单元测试：**`PASSED: 140  FAILED: 0`**（新增 `v1.3.1 DragDrop_RelocateFromFolderToRoot`）；专项拖放探针 **3/3 PASS**（跨文件夹移位、同位置防重复原因提示、非本地路径拒绝原因提示）；`probe/preview.ps1` **95/95 PASS**。
+
 ## 2026-12-19 · v1.3.0 正式版验证（单/多窗口实时全屏预览、状态栏原生菜单、通用应用归并、覆盖窗口胶囊底板与右键关窗）
 
 - **代码与测试提交**：`f1c99da` — [CI Run 50496557450](https://github.com/theGu218/TuckDock/actions/runs/50496557450) `success`

@@ -1,7 +1,7 @@
 # TuckDock 项目交接文档
 
-> **交接日期**：2026-12-19  
-> **当前正式版**：**`v1.3.0`**（功能提交 `f1c99da`，Tag `v1.3.0`，全线 CI 绿灯）  
+> **交接日期**：2026-12-23  
+> **当前正式版**：**`v1.3.1`**（原子功能提交 `fe7d3be`、`1037191`，Tag `v1.3.1`，全线 CI 绿灯）  
 > **技术栈**：C# 12 / WPF / `.NET Framework 4.8`（零第三方运行时依赖，AnyCPU / `Prefer32Bit=false`）  
 > **仓库目录**：`D:\deepseek_harness\desktop\tuckdock`（分支 `main`，远端 [theGu218/TuckDock](https://github.com/theGu218/TuckDock)）
 
@@ -16,13 +16,13 @@
    - 已知待完善项：[已知问题（ISSUES.md）](ISSUES.md) · [版本路线图（ROADMAP.md）](ROADMAP.md)
    - 历史发布与实测证据：[更新日志（CHANGELOG.md）](../CHANGELOG.md) · [验证记录（VERIFICATION.md）](VERIFICATION.md) · [常见问题（FAQ.md）](FAQ.md)
 3. **本机当前运行环境**：
-   - 用户本机已通过标准安装版升级到 `v1.2.2`（`C:\Users\顾c\AppData\Local\Programs\TuckDock\TuckDock.exe`，开机自启已指向该路径）。
+   - 用户本机已通过标准安装版升级到 `v1.3.1`（`C:\Users\顾c\AppData\Local\Programs\TuckDock\TuckDock.exe`，开机自启已指向该路径）。
    - 用户个人数据目录：`%APPDATA%\TuckDock`（含 `dock.txt`、`settings.txt`、`Shortcuts`、`logs\tuckdock.log`）——**任何开发、清理或测试绝不可碰该目录**。
    - 用户日常开着 **Wallpaper Engine**（Windows 11 24H2/25H2 Raised Desktop 环境）与隐藏系统任务栏。
 
 ---
 
-## 二、版本演进与当前全部核心能力（`v1.0.0` → `v1.2.2`）
+## 二、版本演进与当前全部核心能力（`v1.0.0` → `v1.3.1`）
 
 | 版本 | 核心交付内容 | 关键提交 |
 | --- | --- | --- |
@@ -32,7 +32,8 @@
 | **`v1.2.0`** | 合入社区贡献者 `@benanable` 的 PR #2（专属应用图标 `src/app.ico` + `src/app.png`）与 PR #5（桌面自动收录、Dock 文件夹内右键新建、拖入真实目录归档、桌面直属项安全移到回收站、右键菜单点外关闭）；补充归档安全护栏（禁止移走受保护目录与非桌面 `.exe` 本体） | `c452a8d`、`9b25c64` → `afb3673` |
 | **`v1.2.1`** | 修复隐藏任务栏后全屏游戏/锁屏导致底部工作区被系统重置回 72px 留白的问题（`TaskbarWorkArea.EnsureReleased` 定时维持 + flag `area=` 去重）；改为优先通过 `explorer.exe` 外壳委托启动（`IShellDispatch2.ShellExecute`），避免启动的模拟器/游戏在任务管理器归组到 TuckDock 下 | `0cea664`、`1482e1a` → `8f59a5f` |
 | **`v1.2.2`** | 桌面图标显隐升级为优先向 `SHELLDLL_DefView` 发送 Windows 原生 `WM_COMMAND 0x7402`（带 1s 超时与防误翻校验 + `RedrawWindow`），解决 Win11 24H2/25H2 + Wallpaper Engine 下 `WS_EX_LAYERED` 分层画布卡死无法复原及桌面空白处右键失灵问题 | `2c03f7d` → `959318e` |
-| **`v1.3.0`** | 单窗口实时缩略图 + 悬停卡片无焦点全屏 DWM 实时预览浮层；状态栏分区域 Windows 风格右键菜单 + 齿轮改 Windows 设置并去齿轮红点；商店/MSIX 应用原生 AUMID 与同目录父子进程归并（根治 Steam/Steam++ 双图标）+ 激活兜底与管理员提权提示；可选「覆盖窗口时显示胶囊底板」开关（默认关闭，过滤 `WS_EX_TRANSPARENT` 穿透边框）；主栏应用图标右键关闭单/全部窗口 | `f1c99da` |
+| **`v1.3.0`** | 单窗口实时缩略图 + 悬停卡片无焦点全屏 DWM 实时预览浮层；状态栏分区域 Windows 风格右键菜单 + 齿轮改 Windows 设置并去齿轮红点；商店/MSIX 应用原生 AUMID 与同目录父子进程归并（根治 Steam/Steam++ 双图标）+ 激活兜底与管理员提权提示；可选「覆盖窗口时显示胶囊底板」开关（默认关闭，过滤 `WS_EX_TRANSPARENT` 穿透边框）；主栏应用图标右键关闭单/全部窗口 | `f1c99da` → `32077f7` |
+| **`v1.3.1`** | 应用中心搜索自动隐藏同名失效灰条目、失效项降权并提供一键「清理失效项」；桌面拖入已固定图标支持跨分组智能移位，同位置或无效项取消静默 `Beep` 报错音并弹出清晰原因气泡提示（严格一功能一原子提交） | `fe7d3be`、`1037191` |
 
 ---
 
@@ -68,11 +69,11 @@
 ## 五、常用本地构建、测试与发版命令
 
 ```powershell
-# 1) 隔离 Medium 完整性目录编译 + 138 项单元测试
+# 1) 隔离 Medium 完整性目录编译 + 140 项单元测试
 $tmp = Join-Path $env:TEMP 'TuckDock-dev-check'
 $env:TUCKDOCK_OUTPUT = $tmp
 powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
-powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\run-tests.ps1   # 当前基准：PASSED: 138  FAILED: 0
+powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\run-tests.ps1   # 当前基准：PASSED: 140  FAILED: 0
 
 # 2) 核心窗口 UI 探针（不碰用户真实桌面与配置）
 $exe = Join-Path $tmp 'TuckDock.exe'
