@@ -141,7 +141,9 @@ CI 红灯时立即修复，不能以「本地是好的」为由跳过。
 3. 生成免安装包、安装包和 SHA-256 清单，检查包内文件。将版本标签指向已验证的提交。
 4. 用更新日志撰写 Release，预发布版本标记为 Pre-release。核对附件名称、大小、下载地址和校验值。
 
-生成免安装包时运行 `.\publish.ps1`，它会逐项校验 ZIP 内的内容。生成安装包需要 Inno Setup，Preview 5 使用版本 7。自定义输出目录时，请为编译器传入 `"/DBuildDir=$env:TUCKDOCK_OUTPUT"` 和 `installer.iss`。
+生成免安装包时运行 `.\publish.ps1`，它会逐项校验 ZIP 内的内容。生成安装包需要 Inno Setup（本地可用 Inno Setup 7；自定义输出目录时为编译器传入 `"/DBuildDir=$env:TUCKDOCK_OUTPUT"` 和 `installer.iss`）。
+
+项目已配置 [.github/workflows/release.yml](.github/workflows/release.yml) 自动发布工作流：版本与更新日志对齐推送且 CI 绿灯后，直接创建并推送 `v<主.次.修订>` 标签即可在云端全自动编译、单测、打包安装包与便携版、生成双行 `SHA256SUMS.txt` 并发布 GitHub Release；正式打标签前也可在 GitHub Actions 页面以 `dry_run=true` 手动演练。
 
 ## 六、代码约定
 

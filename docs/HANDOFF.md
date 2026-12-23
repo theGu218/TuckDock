@@ -60,7 +60,7 @@
 | **Inno Setup 7** | 安装在 **`D:\Inno Setup 7\ISCC.exe`**（不在 `C:\Program Files`） |
 | **低完整性目录陷阱** | 仓库目录 `D:\deepseek_harness\desktop\tuckdock` 继承了 `Low Mandatory Level`。直接编到 `bin\` 或直接运行 `dist\` 下的 `setup.exe` 会报 `0x80131515` 或初始化失败（退出码 1）。**务必设置 `$env:TUCKDOCK_OUTPUT` 到 `%TEMP%` 或 `%LOCALAPPDATA%` 下**再跑构建、探针或试装，跑完清理临时目录。 |
 | **`probe/preview.ps1` 管道死锁** | 该探针**不能用 `Start-Process -RedirectStandardOutput` 重定向管道**，否则会挂死；应改为在子脚本内用 `*>` 写文件并加超时保护。 |
-| **GitHub Release 发布通道** | 本机代理环境下 `gh CLI` 偶发 TLS 超时，且 PowerShell `Invoke-RestMethod` 上传 2.5MB 安装包可能被代理断开；**最稳方案**：API 创建 Release 用 PowerShell UTF-8 JSON（`Expect100Continue = $false` + TLS 1.2，token 从 `git credential fill` 获取），**上传与回下载校验附件用系统自带 `curl.exe --http1.1`**。 |
+| **GitHub Release 发布通道** | **首选自动化**：已新增 [.github/workflows/release.yml](../.github/workflows/release.yml)，推送 `v*` 标签即可在云端 `windows-latest` 自动校验版本、跑全套单测、用 Inno Setup（缺简体中文包时自动拉取官方 `ChineseSimplified.isl`）编 `setup.exe`、生成 `portable.zip` 与双行 `SHA256SUMS.txt`、截取 `CHANGELOG.md` 说明并发布 GitHub Release（也支持 Actions 页面手动 `dry_run=true` 演练）。若需本机手动兜底发布：API 创建 Release 用 PowerShell UTF-8 JSON（`Expect100Continue = $false` + TLS 1.2，token 从 `git credential fill` 获取），上传与回下载用 `curl.exe --http1.1 --ssl-no-revoke`。 |
 | **打包顺序（极重要）** | `publish.ps1` 会把 `dist\TuckDock-<ver>-*.{zip,exe}` 全部算进 `SHA256SUMS.txt`，所以**必须先编译 `installer.iss` 生成 `setup.exe`，再运行 `publish.ps1`**，这样清单才会同时包含 ZIP 和 EXE 两行。 |
 | **CI 触发与查询** | 纯文档改动不触发 CI；查询特定提交 CI 务必使用 `?head_sha=<full-sha>`，不要只看 `?per_page=3`。 |
 
@@ -98,4 +98,4 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\publish.ps1
 
 - **真实实机补测矩阵**（见 [ISSUES.md](ISSUES.md)）：Windows 10 环境、多屏混合 DPI 缩放、真实重启/注销登录后自动隐藏与自启动旧路径修正、更多独占全屏游戏兼容性。
 - **体验打磨**：桌面自动收录 / 新建菜单（`v1.2.0` 社区功能）长期实机使用后的细节微调；首枚慢路径图标异步化与长时空闲内存观测；英文界面细节对齐。
-- **工程与分发**：评估代码签名方案减少首次运行 SmartScreen 提示；在 CI 中评估集成 Inno Setup 自动编译安装包。
+- **工程与分发**：评估代码签名方案（如 SignPath Foundation 开源免费签名）与提交 WinGet 包源，减少首次运行 SmartScreen 提示。
