@@ -1,5 +1,20 @@
 # 验证记录
 
+## 2026-12-26 · v1.4.0 正式版验证（状态栏首帧实时时间、开始按钮原生唤起、事件驱动秒级响应与 Dock 丝滑过渡动效）
+
+**原子提交链与 GitHub Actions CI（4/4 全绿）**
+
+- **原子提交 1（状态栏呼出首帧前实时刷新时间与状态 + 常显 1 秒校对）**：`f7500ab` — [CI Run 51878060128](https://github.com/theGu218/TuckDock/actions/runs/51878060128) `success`
+  - 状态栏首帧专项探针 `StatusWindow_RevealRefreshesBeforeFirstFrame` PASS（验证 `Expand()` 显示第一帧前即完成时间刷新）；单测 `140/140` + `probe/preview.ps1` `95/95` PASS。
+- **原子提交 2（开始按钮原生 `SC_TASKLIST` 唤起 + 外壳浮层延后至鼠标路由收尾）**：`6fa42c4` — [CI Run 51878694823](https://github.com/theGu218/TuckDock/actions/runs/51878694823) `success`
+  - 本机 Win11 隐藏任务栏实测 `PostMessage(Shell_TrayWnd, WM_SYSCOMMAND, SC_TASKLIST, 0)` 稳定打开并切换关闭开始菜单；`probe/keyclick.ps1` 4/4 (`KEYCLICK OK`)、`probe/settings-modal.ps1` 15/15 (`MODAL OK`)、`probe/preview.ps1` `95/95` PASS。
+- **原子提交 3（顶层窗口事件钩子 ~90ms 秒级响应 + 策略 1 悬停刷新与固定项原地更新）**：`de8c2ed` — [CI Run 51879166806](https://github.com/theGu218/TuckDock/actions/runs/51879166806) `success`
+  - 单元测试 `141/141`（新增 `WindowSync_EventFilterAndStrategy1`）；专项探针实测固定项小白点切换零重建（`InPlace_PinnedRunningDot_ZeroRebuild`）与外部窗口真实事件钩子触发（`ForegroundTracker_LiveWinEventHook_Fired`）；`probe/preview.ps1` `95/95` PASS。
+- **原子提交 4（局部增量更新与图标入退场、重排及小白点平滑过渡动效 · 方案 A）**：`c6d1b82` — [CI Run 51879721023](https://github.com/theGu218/TuckDock/actions/runs/51879721023) `success`
+  - 单元测试：**`PASSED: 142  FAILED: 0`**（新增 `DockTransition_SlotWidthAndCurves`）；
+  - 动画专项探针 4/4 PASS（`AnimatedEnter_PreservesSurvivorsAndSettles`、`AnimatedExit_ShrinksCollapsesAndRemovesCleanly`、`AnimatedReorder_ReusesTilesAndGlidesCleanly`、`MidTransition_RenderDock_ZeroGhosts`）；
+  - 全套核心 UI 回归探针全绿：`probe/preview.ps1` **95/95**、`probe/keyclick.ps1` **4/4**、`probe/settings.ps1` **10/10**、`probe/settings-modal.ps1` **15/15**、`probe/catalog.ps1` **25/25**。
+
 ## 2026-12-23 · v1.3.1 补丁验证（应用中心搜索去重清理失效项 + 桌面拖入智能移位与原因提示）
 
 - **原子提交 1（应用中心搜索隐藏同名失效重复项 + 失效项降权 + 一键清理失效项）**：`fe7d3be` — [CI Run 51352286804](https://github.com/theGu218/TuckDock/actions/runs/51352286804) `success`
