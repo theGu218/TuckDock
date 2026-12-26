@@ -29,7 +29,11 @@ internal sealed class StatusWindow : Window
     private readonly TextBlock _battery = Label();
     private readonly TextBlock _settingsGlyph = DockWindow.Glyph("\uE713", 17);
     private readonly Border _settingsButton;
-    private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(2) };
+    private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(1) };
+    private readonly Stopwatch _statusWatch = Stopwatch.StartNew();
+    private long _lastDevicePollMs = -10_000;
+    private int _deviceTick;
+    private string _lastClock = "";
     private string? _updateTag;
 
     private static TextBlock Label() => new() { Foreground = Brushes.White, FontSize = 12,
@@ -50,6 +54,7 @@ internal sealed class StatusWindow : Window
         {
             RightAligned = true,
             ContactOverride = () => _dock.Editing || _dock.IsMenuOpen || NativeTray.IsOpen,
+            OnBeforeShow = RefreshBeforeReveal,
             OnWindowOverlapChanged = _ => RefreshSurface(),
         };
         var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(6, 3, 6, 3), Height = 44 };
@@ -126,7 +131,16 @@ internal sealed class StatusWindow : Window
         };
         Content = _frame;
         SizeChanged += (_, _) => { _hide.PositionAtBottom(); _dock.ApplyGlass(this, _hide.IsOverWindow); };
-        _timer.Tick += (_, _) => { if (IsVisible) UpdateStatus(); };
+        IsVisibleChanged += (_, _) => { if (IsVisible) UpdateClock(); };
+        _timer.Tick += (_, _) => {
+            if (!IsVisible) return;
+            UpdateClock();
+            if (++_deviceTick >= 2)
+            {
+                _deviceTick = 0;
+                UpdateDevices();
+            }
+        };
         Closed += (_, _) => { _timer.Stop(); _hide.Dispose(); };
     }
 
@@ -185,10 +199,37 @@ internal sealed class StatusWindow : Window
         if (IsLoaded) _dock.ApplyGlass(this, _hide.IsOverWindow);
     }
 
-    private void UpdateStatus()
+    private void RefreshBeforeReveal()
+    {
+        UpdateClock();
+        if (_statusWatch.ElapsedMilliseconds - _lastDevicePollMs >= 250)
+        {
+            _deviceTick = 0;
+            UpdateDevices();
+        }
+    }
+
+    private void UpdateClock()
     {
         var now = DateTime.Now;
-        _clock.Text = now.ToString("HH:mm") + "\n" + now.ToString("MM/dd");
+        string text = now.ToString("HH:mm") + "\n" + now.ToString("MM/dd");
+        if (text != _lastClock)
+        {
+            _lastClock = text;
+            _clock.Text = text;
+        }
+    }
+
+    private void UpdateStatus()
+    {
+        _deviceTick = 0;
+        UpdateClock();
+        UpdateDevices();
+    }
+
+    private void UpdateDevices()
+    {
+        _lastDevicePollMs = _statusWatch.ElapsedMilliseconds;
         var p = Forms.SystemInformation.PowerStatus;
         _battery.Text = (p.PowerLineStatus == Forms.PowerLineStatus.Online ? "⚡" : "") + p.BatteryLifePercent.ToString("P0");
         try

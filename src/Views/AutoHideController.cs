@@ -35,6 +35,8 @@ public class AutoHideController : IDisposable
     public Func<bool>? ContactOverride { get; set; }
     /// <summary>当全局鼠标坐标确认已离开 Dock 区域时触发，清理可能因漏收 MouseLeave 而粘滞的悬停态。</summary>
     internal Action? OnPointerOutside { get; set; }
+    /// <summary>窗口从隐藏状态展开并显示到屏幕第一帧前触发，供状态栏等提前刷新实时内容。</summary>
+    internal Action? OnBeforeShow { get; set; }
     /// <summary>当前栏位是否浮在普通/最大化应用窗口上方发生变化时通知（供“覆盖窗口显示胶囊底板”开关使用）。</summary>
     internal Action<bool>? OnWindowOverlapChanged { get; set; }
     internal bool IsOverWindow => _overWindow;
@@ -64,6 +66,7 @@ public class AutoHideController : IDisposable
         _window.BeginAnimation(Window.OpacityProperty, null);
         _window.BeginAnimation(Window.TopProperty, null);
         if (!playEntrance) Motion?.Stop();
+        OnBeforeShow?.Invoke();
         if (!_window.IsVisible) _window.Show();
         PositionAtBottom();
         if (playEntrance)
