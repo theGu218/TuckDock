@@ -32,6 +32,7 @@ public partial class DockWindow : Window
     private bool _menu;
     internal bool IsMenuOpen => _menu;
     private readonly DispatcherTimer _sync = new() { Interval = TimeSpan.FromSeconds(2) };
+    private readonly DispatcherTimer _windowDebounce = new() { Interval = TimeSpan.FromMilliseconds(90) };
     public IconVisibilityController Icons { get; }
     public TaskbarVisibilityController Taskbar { get; }
     public AutoHideController AutoHide { get; }
@@ -63,7 +64,10 @@ public partial class DockWindow : Window
         UseLayoutRounding = true;
         _motion = new DockMotion(_frame, _panel);
         AutoHide = new AutoHideController(this) { Motion = _motion };
-        AutoHide.OnPointerOutside = () => { if (_panel.HasPointer && !_panel.IsMouseCaptureWithin) _panel.LeavePointer(); };
+        AutoHide.OnPointerOutside = () => {
+            if (_panel.HasPointer && !_panel.IsMouseCaptureWithin) _panel.LeavePointer();
+            else if (!_panel.HasPointer && !_panel.IsMouseOver) FlushPendingWindowSync();
+        };
         AutoHide.OnWindowOverlapChanged = _ => RefreshSurface();
         // 非模态设置/搜索窗仅在当前前台激活时才保持 Dock；被全屏或最大化应用盖住后立刻放行下沉。
         AutoHide.ContactOverride = () => _panel.IsMouseCaptureWithin || _appCenter != null || _previewPanel != null ||
@@ -95,7 +99,11 @@ public partial class DockWindow : Window
             if (_dragged == null && !_menu && e.LeftButton == MouseButtonState.Released)
                 _panel.TrackPointer(e.GetPosition(_panel));
         };
-        MouseLeave += (_, _) => _panel.LeavePointer();
+        MouseLeave += (_, _) => {
+            _panel.LeavePointer();
+            if (!_panel.HasPointer) FlushPendingWindowSync();
+        };
+        _panel.PointerLeft += FlushPendingWindowSync;
         scroll.ScrollChanged += (_, e) => {
             if (e.HorizontalChange != 0 && _panel.IsMouseOver && !Editing) _panel.SetPointer(Mouse.GetPosition(_panel).X);
         };
@@ -103,9 +111,17 @@ public partial class DockWindow : Window
         SourceInitialized += (_, _) => PreventActivation(this);
         SizeChanged += (_, _) => { AutoHide.PositionAtBottom(); ApplyGlass(this, AutoHide.IsOverWindow); };
         Loaded += (_, _) => {
-            if (!_preview) _foreground = new ForegroundTracker();
+            if (!_preview)
+            {
+                _foreground = new ForegroundTracker();
+                _foreground.WindowsChanged += ScheduleWindowSync;
+            }
             RenderDock();
             if (!_preview) { Tick(); _motion.Play(Settings, true); _sync.Start(); }
+        };
+        _windowDebounce.Tick += (_, _) => {
+            _windowDebounce.Stop();
+            if (IsLoaded) Tick();
         };
         _sync.Tick += (_, _) => {
             if (!Settings.RememberVisibility || !Settings.HideDesktop) Icons.CancelStartupHide();
@@ -118,6 +134,8 @@ public partial class DockWindow : Window
         };
         Closed += (_, _) => {
             ClosePreview();
+            _windowDebounce.Stop();
+            if (_foreground != null) _foreground.WindowsChanged -= ScheduleWindowSync;
             _foreground?.Dispose();
             if (!_preview) Microsoft.Win32.SystemEvents.UserPreferenceChanged -= ThemeChanged;
             StopDesktopWatch();

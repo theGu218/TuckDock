@@ -89,6 +89,24 @@ public partial class DockWindow
         ShellActions.Keys(0x5b, 0x42);
     }
 
+    private bool _pendingWindowSync;
+    private long _allowHoverRefreshUntil;
+
+    private void ScheduleWindowSync()
+    {
+        if (_preview || !IsLoaded || !Settings.Running) return;
+        // 固定窗口合并防抖（不重置已启动的计时器），防止高频后台事件导致饿死，同时将响应压到 ~90ms。
+        if (!_windowDebounce.IsEnabled) _windowDebounce.Start();
+    }
+
+    private void FlushPendingWindowSync()
+    {
+        if (!_pendingWindowSync || _preview || !IsLoaded) return;
+        if (_panel.HasPointer || _panel.IsMouseOver || _candidate != null) return;
+        _pendingWindowSync = false;
+        Tick();
+    }
+
     private void Tick()
     {
         if (_until.HasValue && DateTime.UtcNow >= _until.Value)
@@ -97,16 +115,112 @@ public partial class DockWindow
             if (!Taskbar.SetVisible(false, out string error)) Warn(error);
             RenderDock();
         }
-        if (_motion.Active || Editing || _folder != null || _appCenter != null || _previewPanel != null || Mouse.LeftButton == MouseButtonState.Pressed) return;
-        // 同一应用增减窗口不改变图标。在指针离开后再调整主栏宽度，点击时仍实时查询。
-        if (_panel.HasPointer || _panel.IsMouseOver || _candidate != null) return;
+        if (_motion.Active || Editing || _folder != null || _appCenter != null || _previewPanel != null || Mouse.LeftButton == MouseButtonState.Pressed)
+        {
+            if (!_preview && Settings.Running) _pendingWindowSync = true;
+            return;
+        }
+        bool hovering = _panel.HasPointer || _panel.IsMouseOver || _candidate != null;
+        bool explicitClose = _launchTime.ElapsedMilliseconds < _allowHoverRefreshUntil;
+        if (hovering && !explicitClose && _preview) return;
         if (!Settings.Running && AvailableWidth() == MaxWidth) return;
         if (!_preview && Settings.Running) _windows = AppWindow.Read();
         var paths = _windows.SelectMany(w => w.MatchKeys()).Distinct(StringComparer.OrdinalIgnoreCase);
         string signature = string.Join("|", paths.OrderBy(path => path, StringComparer.OrdinalIgnoreCase));
-        if (signature == _signature && AvailableWidth() == MaxWidth) return;
+        bool widthSame = AvailableWidth() == MaxWidth;
+        if (signature == _signature && widthSame) { _pendingWindowSync = false; return; }
+
+        HashSet<string>? nextRunningPaths = null;
+        bool sameLayoutAndUnpinned = widthSame && Settings.Running && IsSameUnpinnedLayout(out nextRunningPaths);
+        var action = WindowSyncPolicy.DecideHoverSync(hovering, explicitClose, _preview, sameLayoutAndUnpinned);
+        if (action == HoverSyncAction.Defer)
+        {
+            _pendingWindowSync = true;
+            return;
+        }
+        _pendingWindowSync = false;
         _signature = signature;
+        if (action == HoverSyncAction.DotsOnly && nextRunningPaths != null)
+        {
+            ApplyPinnedRunningDots(nextRunningPaths);
+            return;
+        }
         RenderDock();
+    }
+
+    private bool IsSameUnpinnedLayout(out HashSet<string> nextRunningPaths)
+    {
+        nextRunningPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (_overflowPins.Count > 0 || _overflowRunning.Count > 0) return false;
+        if (_panel.Children.Count == 0) return false;
+        var pinned = new HashSet<string>(_items.Where(i => !i.IsGroup).Select(AppPath), StringComparer.OrdinalIgnoreCase);
+        var nextUnpinned = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var win in _windows)
+        {
+            bool covered = false;
+            foreach (var key in win.MatchKeys())
+            {
+                nextRunningPaths.Add(key);
+                if (pinned.Contains(key)) covered = true;
+            }
+            if (covered) continue;
+            string canonical = win.CanonicalKey;
+            if (seen.Add(canonical)) nextUnpinned.Add(canonical);
+        }
+        int currentRunningCount = _panel.Children.Count - _panel.BeforeRunning;
+        if (currentRunningCount != nextUnpinned.Count) return false;
+        for (int i = 0; i < nextUnpinned.Count; i++)
+        {
+            if (_panel.Children[_panel.BeforeRunning + i] is not Border tile ||
+                tile.Tag is not string existingPath ||
+                !string.Equals(existingPath, nextUnpinned[i], StringComparison.OrdinalIgnoreCase))
+                return false;
+        }
+        return true;
+    }
+
+    private void ApplyPinnedRunningDots(HashSet<string> nextRunningPaths)
+    {
+        _runningPaths.Clear();
+        foreach (var k in nextRunningPaths) _runningPaths.Add(k);
+        int end = Math.Min(_panel.BeforeRunning, _panel.Children.Count);
+        for (int i = Math.Max(0, _panel.AfterTools); i < end; i++)
+        {
+            if (_panel.Children[i] is not Border tile || tile.Tag is not DockItem item || item.IsGroup) continue;
+            bool running = _runningPaths.Contains(AppPath(item));
+            SetTileRunningDot(tile, running);
+        }
+    }
+
+    private static void SetTileRunningDot(Border tile, bool running)
+    {
+        if (tile.Child is not Decorator dec) return;
+        if (dec.Child is Grid { Name: "RunningIcon" } grid)
+        {
+            if (running) return;
+            var surface = grid.Children[0];
+            grid.Children.Clear();
+            dec.Child = surface;
+        }
+        else if (running && dec.Child is UIElement surface)
+        {
+            dec.Child = null;
+            dec.Child = new Grid
+            {
+                Name = "RunningIcon",
+                Children =
+                {
+                    surface,
+                    new Ellipse
+                    {
+                        Width = 5, Height = 5, Fill = Brushes.White,
+                        Stroke = Brushes.SlateGray, StrokeThickness = .6,
+                        VerticalAlignment = VerticalAlignment.Bottom,
+                    },
+                },
+            };
+        }
     }
 
     internal string AppPath(DockItem item)
@@ -422,7 +536,10 @@ public partial class DockWindow
         }
         if (sent > 0)
         {
-            var refresh = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
+            // 策略 1：主动从 Dock 右键关闭窗口时放行悬停期刷新，确保图标立即消失；
+            // 事件钩子负责 ~90ms 秒响应，250ms 定时器兜底极少数不触发标准销毁事件的窗口。
+            _allowHoverRefreshUntil = _launchTime.ElapsedMilliseconds + 2500;
+            var refresh = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
             refresh.Tick += (_, _) => {
                 refresh.Stop();
                 if (IsLoaded) Tick();

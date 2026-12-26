@@ -48,6 +48,7 @@ internal sealed class HoverMotion
     private double _previous, _leaveAt;
     private double _pitch, _zoom, _lift, _artWidth;
     private int _duration, _style, _influence;
+    internal event Action? PointerLeft;
 
     internal HoverMotion(Panel host, bool grid)
     {
@@ -162,6 +163,7 @@ internal sealed class HoverMotion
             _pointer = null;
             _leaveAt = 0;
             _dirty = true;
+            PointerLeft?.Invoke();
         }
         if (_dirty) UpdateTargets();
         bool moving = false;
@@ -197,6 +199,7 @@ internal sealed class HoverMotion
 
     internal void Reset()
     {
+        bool hadPointer = _pointer.HasValue;
         Stop();
         _pointer = null;
         _dirty = false;
@@ -207,5 +210,6 @@ internal sealed class HoverMotion
             node.Target = 0;
             node.Draw(0, 0);
         }
+        if (hadPointer) PointerLeft?.Invoke();
     }
 }

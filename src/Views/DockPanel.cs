@@ -14,7 +14,12 @@ public class DockPanel : Panel
     public double Spacing { get; set; } = 8;
     public double MaxScale { get; set; } = 1.28;
     private readonly HoverMotion _hover;
-    public DockPanel() => _hover = new HoverMotion(this, false);
+    public DockPanel()
+    {
+        _hover = new HoverMotion(this, false);
+        _hover.PointerLeft += () => PointerLeft?.Invoke();
+    }
+    internal event Action? PointerLeft;
     internal int AfterTools, BeforeRunning;
     internal System.Windows.Media.Brush Divider = System.Windows.Media.Brushes.SlateGray;
 

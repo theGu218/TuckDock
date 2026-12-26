@@ -954,6 +954,7 @@ internal static class TestRunner
         Run("v1.3.0 Avoidance_IgnoresClickThroughOverlays", AvoidanceIgnoresClickThroughOverlays);
         Run("v1.3.1 Catalog_SearchHidesMissingDuplicateAndDemotesMissing", CatalogSearchHidesMissingDuplicateAndDemotesMissing);
         Run("v1.3.1 DragDrop_RelocateFromFolderToRoot", DragDropRelocateFromFolderToRoot);
+        Run("v1.3.2 WindowSync_EventFilterAndStrategy1", WindowSyncEventFilterAndStrategy1);
 
         Console.WriteLine();
         Console.WriteLine($"PASSED: {_passed}  FAILED: {_failed}");
@@ -2606,5 +2607,42 @@ internal static class TestRunner
         Assert(root.Count == 3 && root[2] == game, "移位后条目应位于主栏末尾");
         Assert(watchFolder.Children!.Count == 0, "原文件夹中不再重复保留该条目");
         Assert(DockTree.Leaves(root).Count(i => i.Path == game.Path) == 1, "整棵树内不产生重复固定项");
+    }
+
+    private static void WindowSyncEventFilterAndStrategy1()
+    {
+        var hwnd = new IntPtr(0x1234);
+        Assert(!WindowSyncPolicy.ShouldNotifyWindowEvent(WindowSyncPolicy.EventObjectShow, IntPtr.Zero, 0, 0, false, false),
+            "空句柄不应触发刷新");
+        Assert(WindowSyncPolicy.ShouldNotifyWindowEvent(WindowSyncPolicy.EventSystemForeground, hwnd, 0, 0, false, false),
+            "前台切换应触发刷新");
+        Assert(WindowSyncPolicy.ShouldNotifyWindowEvent(WindowSyncPolicy.EventObjectShow, hwnd, 0, 0, false, false),
+            "顶层应用窗口显示应触发刷新");
+        Assert(WindowSyncPolicy.ShouldNotifyWindowEvent(WindowSyncPolicy.EventObjectHide, hwnd, 0, 0, false, false),
+            "顶层应用窗口隐藏应触发刷新");
+        Assert(WindowSyncPolicy.ShouldNotifyWindowEvent(WindowSyncPolicy.EventObjectDestroy, hwnd, 0, 0, true, true),
+            "顶层窗口销毁事件（idObject=0/idChild=0）应触发刷新");
+        Assert(!WindowSyncPolicy.ShouldNotifyWindowEvent(WindowSyncPolicy.EventObjectDestroy, hwnd, -4, 0, false, false),
+            "非顶层对象（如子控件/光标 idObject!=0）不得触发刷新");
+        Assert(!WindowSyncPolicy.ShouldNotifyWindowEvent(WindowSyncPolicy.EventObjectShow, hwnd, 0, 1, false, false),
+            "子元素（idChild!=0）不得触发刷新");
+        Assert(!WindowSyncPolicy.ShouldNotifyWindowEvent(WindowSyncPolicy.EventObjectShow, hwnd, 0, 0, true, false),
+            "子窗口或附属弹窗显示不得触发刷新");
+        Assert(!WindowSyncPolicy.ShouldNotifyWindowEvent(WindowSyncPolicy.EventObjectHide, hwnd, 0, 0, false, true),
+            "ToolWindow 悬浮工具窗隐藏不得触发刷新");
+
+        // 策略 1：悬停决策
+        Assert(WindowSyncPolicy.DecideHoverSync(hovering: false, explicitClose: false, preview: false, sameLayoutAndUnpinned: false) == HoverSyncAction.Full,
+            "鼠标不在 Dock 上时直接全量刷新");
+        Assert(WindowSyncPolicy.DecideHoverSync(hovering: false, explicitClose: false, preview: false, sameLayoutAndUnpinned: true) == HoverSyncAction.DotsOnly,
+            "仅固定项小白点变化时原地更新，避免整栏重建");
+        Assert(WindowSyncPolicy.DecideHoverSync(hovering: true, explicitClose: true, preview: false, sameLayoutAndUnpinned: false) == HoverSyncAction.Full,
+            "悬停期间主动从 Dock 右键关闭窗口应立即移除图标");
+        Assert(WindowSyncPolicy.DecideHoverSync(hovering: true, explicitClose: false, preview: false, sameLayoutAndUnpinned: true) == HoverSyncAction.DotsOnly,
+            "悬停期间仅固定项小白点变化应直接原地更新");
+        Assert(WindowSyncPolicy.DecideHoverSync(hovering: true, explicitClose: false, preview: false, sameLayoutAndUnpinned: false) == HoverSyncAction.Defer,
+            "悬停期间外部运行区增删应延后至指针离开，防止图标移位点偏");
+        Assert(WindowSyncPolicy.DecideHoverSync(hovering: true, explicitClose: false, preview: true, sameLayoutAndUnpinned: true) == HoverSyncAction.Defer,
+            "预览模式下悬停继续延后后台 Tick，保持探针行为一致");
     }
 }

@@ -33,3 +33,33 @@ internal sealed class WindowHistory
         return live[(index - Math.Sign(delta) + live.Length) % live.Length];
     }
 }
+
+internal enum HoverSyncAction { Defer, DotsOnly, Full }
+
+/// <summary>顶层窗口事件过滤与悬停同步决策（策略 1），独立为纯逻辑以便单元测试。</summary>
+internal static class WindowSyncPolicy
+{
+    internal const uint EventSystemForeground = 0x0003;
+    internal const uint EventObjectDestroy = 0x8001;
+    internal const uint EventObjectShow = 0x8002;
+    internal const uint EventObjectHide = 0x8003;
+
+    internal static bool ShouldNotifyWindowEvent(
+        uint kind, IntPtr window, int obj, int child, bool isChildOrOwned, bool isToolWindow)
+    {
+        if (window == IntPtr.Zero) return false;
+        if (kind == EventSystemForeground) return true;
+        if (kind is not (EventObjectDestroy or EventObjectShow or EventObjectHide)) return false;
+        if (obj != 0 || child != 0) return false;
+        if (kind == EventObjectDestroy) return true;
+        return !isChildOrOwned && !isToolWindow;
+    }
+
+    internal static HoverSyncAction DecideHoverSync(
+        bool hovering, bool explicitClose, bool preview, bool sameLayoutAndUnpinned)
+    {
+        if (!hovering || explicitClose) return sameLayoutAndUnpinned ? HoverSyncAction.DotsOnly : HoverSyncAction.Full;
+        if (preview) return HoverSyncAction.Defer;
+        return sameLayoutAndUnpinned ? HoverSyncAction.DotsOnly : HoverSyncAction.Defer;
+    }
+}
