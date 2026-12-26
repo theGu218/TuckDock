@@ -65,7 +65,8 @@ internal sealed class StatusWindow : Window
             row.Children.Add(button);
             return button;
         }
-        var tray = Add(DockWindow.Glyph("\uE70E", 14), L("显示隐藏的图标", "Show hidden icons"), dock.RevealTray);
+        void AfterMouseUp(Action action) => Dispatcher.BeginInvoke(DispatcherPriority.Normal, action);
+        var tray = Add(DockWindow.Glyph("\uE70E", 14), L("显示隐藏的图标", "Show hidden icons"), () => AfterMouseUp(dock.RevealTray));
         tray.MouseRightButtonUp += (_, e) => {
             e.Handled = true;
             ShowContextMenu(tray, menu => {
@@ -73,7 +74,7 @@ internal sealed class StatusWindow : Window
             });
         };
 
-        var net = Add(_network, L("网络与快速设置", "Network and quick settings"), () => ShellActions.Keys(0x5b, 0x41));
+        var net = Add(_network, L("网络与快速设置", "Network and quick settings"), () => AfterMouseUp(() => ShellActions.Keys(0x5b, 0x41)));
         net.MouseRightButtonUp += (_, e) => {
             e.Handled = true;
             ShowContextMenu(net, menu => {
@@ -82,7 +83,7 @@ internal sealed class StatusWindow : Window
             });
         };
 
-        var audio = Add(_sound, L("音量 · 滚轮调节 · 右键菜单", "Volume · scroll to adjust · right-click for menu"), () => ShellActions.Keys(0x5b, 0x41));
+        var audio = Add(_sound, L("音量 · 滚轮调节 · 右键菜单", "Volume · scroll to adjust · right-click for menu"), () => AfterMouseUp(() => ShellActions.Keys(0x5b, 0x41)));
         audio.MouseWheel += (_, e) => { ShellActions.Keys((ushort)(e.Delta > 0 ? 0xaf : 0xae)); UpdateStatus(); };
         audio.MouseRightButtonUp += (_, e) => {
             e.Handled = true;
@@ -94,7 +95,7 @@ internal sealed class StatusWindow : Window
             });
         };
 
-        var power = Add(_battery, L("电池", "Battery"), () => ShellActions.Keys(0x5b, 0x41));
+        var power = Add(_battery, L("电池", "Battery"), () => AfterMouseUp(() => ShellActions.Keys(0x5b, 0x41)));
         power.Visibility = (Forms.SystemInformation.PowerStatus.BatteryChargeStatus & Forms.BatteryChargeStatus.NoSystemBattery) != 0 ?
             Visibility.Collapsed : Visibility.Visible;
         power.MouseRightButtonUp += (_, e) => {
@@ -105,7 +106,7 @@ internal sealed class StatusWindow : Window
             });
         };
 
-        var clock = Add(_clock, L("日历与通知", "Calendar and notifications"), () => ShellActions.Keys(0x5b, 0x4e));
+        var clock = Add(_clock, L("日历与通知", "Calendar and notifications"), () => AfterMouseUp(() => ShellActions.Keys(0x5b, 0x4e)));
         clock.MouseRightButtonUp += (_, e) => {
             e.Handled = true;
             ShowContextMenu(clock, menu => {

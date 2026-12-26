@@ -144,8 +144,8 @@ public partial class DockWindow : Window
             CornerRadius = new CornerRadius(12), SnapsToDevicePixels = true };
         if (click != null) tile.MouseLeftButtonUp += (_, e) => {
             e.Handled = true;
-            // 议题A：先释放鼠标捕获并等鼠标路由收尾再执行动作，避免注入 Win/Win+S 时
-            // 捕获未释放导致开始菜单/搜索刚开即关。
+            // 议题A：先释放鼠标捕获再执行动作；外部系统浮层（开始/搜索/快速面板）由调用方
+            // 通过 Dispatcher 延后到本轮鼠标消息路由完全收尾后再唤起，避免刚开即关。
             if (tile.IsMouseCaptureWithin) tile.ReleaseMouseCapture();
             click();
         };

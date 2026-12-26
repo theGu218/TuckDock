@@ -27,14 +27,34 @@ internal static class ShellActions
         public uint Padding1, Padding2;
     }
     [DllImport("user32.dll")] private static extern uint SendInput(uint count, Input[] inputs, int size);
+    [DllImport("user32.dll")] private static extern uint MapVirtualKey(uint code, uint mapType);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr FindWindow(string cls, string? title);
+    [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam);
 
-    internal static void Keys(params ushort[] keys)
+    internal static bool Keys(params ushort[] keys)
     {
         Input Key(ushort vk, bool up) => new() { Type = 1, Data = new KeyData {
-            Key = vk, Flags = (up ? 2u : 0u) | (vk == 0x5b || vk >= 0xad ? 1u : 0u) } };
+            Key = vk, Scan = (ushort)MapVirtualKey(vk, 0),
+            Flags = (up ? 2u : 0u) | (vk == 0x5b || vk >= 0xad ? 1u : 0u) } };
         var inputs = keys.Select(k => Key(k, false)).Concat(keys.Reverse().Select(k => Key(k, true))).ToArray();
-        if (SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<Input>()) != inputs.Length)
-            LogService.Warn("系统快捷键未送达");
+        if (SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<Input>()) == inputs.Length) return true;
+        LogService.Warn("系统快捷键未送达");
+        return false;
+    }
+
+    /// <summary>
+    /// 切换 Windows 开始菜单：优先直接向资源管理器任务栏主窗投递原生 SC_TASKLIST 命令，
+    /// 不走模拟键盘，因此前台为管理员权限窗口或游戏拦截 Win 键时也不会被 UIPI/钩子吞掉，
+    /// 且任务栏隐藏状态下同样有效；找不到任务栏时再回退到 Win 键注入。
+    /// </summary>
+    internal static bool OpenStartMenu()
+    {
+        const uint wmSysCommand = 0x0112;
+        const int scTaskList = 0xF130;
+        IntPtr tray = FindWindow("Shell_TrayWnd", null);
+        if (tray != IntPtr.Zero && PostMessage(tray, wmSysCommand, (IntPtr)scTaskList, IntPtr.Zero))
+            return true;
+        return Keys(0x5b);
     }
 
     [StructLayout(LayoutKind.Sequential)]

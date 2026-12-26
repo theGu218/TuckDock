@@ -30,13 +30,15 @@ public partial class DockWindow
         var logo = new System.Windows.Controls.Primitives.UniformGrid { Rows = 2, Columns = 2, Width = 26, Height = 26 };
         for (int i = 0; i < 4; i++)
             logo.Children.Add(new Border { Background = new SolidColorBrush(Color.FromRgb(0, 126, 229)), Margin = new Thickness(.85) });
-        if (Settings.Start) yield return ButtonTile(logo, L("开始", "Start"), () => ShellActions.Keys(0x5b));
+        if (Settings.Start) yield return ButtonTile(logo, L("开始", "Start"),
+            () => Dispatcher.BeginInvoke(DispatcherPriority.Normal, new Action(() => ShellActions.OpenStartMenu())));
         if (Settings.Search)
         {
             var search = Glyph("\uE721");
             search.Foreground = IconInk;
             if (IconInk != Brushes.White) search.Effect = null;
-            yield return ButtonTile(search, L("Windows 搜索", "Windows Search"), () => ShellActions.Keys(0x5b, 0x53));
+            yield return ButtonTile(search, L("Windows 搜索", "Windows Search"),
+                () => Dispatcher.BeginInvoke(DispatcherPriority.Normal, new Action(() => ShellActions.Keys(0x5b, 0x53))));
         }
         if (Settings.ShowDesktopToggle) yield return VisibilityButton(false);
         if (Settings.ShowTaskbarToggle) yield return VisibilityButton(true);

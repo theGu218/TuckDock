@@ -22,14 +22,16 @@ Confirm-Key ($tile.IsMouseCaptureWithin) 'capture held before click'
 $up = [Windows.Input.MouseButtonEventArgs]::new([Windows.Input.Mouse]::PrimaryDevice, 0, [Windows.Input.MouseButton]::Left)
 $up.RoutedEvent = [Windows.Input.Mouse]::MouseUpEvent
 $tile.RaiseEvent($up)
+Confirm-Key (!$tile.IsMouseCaptureWithin) 'click releases mouse capture immediately'
 $frame = [Windows.Threading.DispatcherFrame]::new()
 $timer = [Windows.Threading.DispatcherTimer]::new()
 $timer.Interval = [TimeSpan]::FromMilliseconds(300)
 $timer.Add_Tick({ $timer.Stop(); $frame.Continue = $false })
 $timer.Start()
 [Windows.Threading.Dispatcher]::PushFrame($frame)
-Confirm-Key (!$tile.IsMouseCaptureWithin) 'click releases mouse capture'
 Confirm-Key ($script:spy -eq 1) 'click action executes (deferred ok)'
+$openStart = $assembly.GetType('TuckDock.Services.ShellActions').GetMethod('OpenStartMenu', $flags)
+Confirm-Key ($null -ne $openStart) 'ShellActions.OpenStartMenu exists'
 $win.Close()
 $app.Shutdown()
 if ($script:errors.Count) { throw ("FAILED: " + $script:errors.Count) }
