@@ -76,7 +76,8 @@ public partial class DockWindow
         _moves.Clear();
         _appCenter?.Refresh();
         if (!refreshFolder) return;
-        RenderDock();
+        if (restoreSnapshot) RenderDock();
+        else SyncDockAnimated(refreshGroups: true);
         _folder?.Refresh();
     }
 

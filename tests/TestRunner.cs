@@ -955,6 +955,7 @@ internal static class TestRunner
         Run("v1.3.1 Catalog_SearchHidesMissingDuplicateAndDemotesMissing", CatalogSearchHidesMissingDuplicateAndDemotesMissing);
         Run("v1.3.1 DragDrop_RelocateFromFolderToRoot", DragDropRelocateFromFolderToRoot);
         Run("v1.3.2 WindowSync_EventFilterAndStrategy1", WindowSyncEventFilterAndStrategy1);
+        Run("v1.3.2 DockTransition_SlotWidthAndCurves", DockTransitionSlotWidthAndCurves);
 
         Console.WriteLine();
         Console.WriteLine($"PASSED: {_passed}  FAILED: {_failed}");
@@ -2644,5 +2645,44 @@ internal static class TestRunner
             "悬停期间外部运行区增删应延后至指针离开，防止图标移位点偏");
         Assert(WindowSyncPolicy.DecideHoverSync(hovering: true, explicitClose: false, preview: true, sameLayoutAndUnpinned: true) == HoverSyncAction.Defer,
             "预览模式下悬停继续延后后台 Tick，保持探针行为一致");
+    }
+
+    private static void DockTransitionSlotWidthAndCurves()
+    {
+        // 全为 1.0 时宽度必须与传统 N*(size+gap)-gap 严格一致
+        Assert(Math.Abs(DockTransitionMath.PanelWidth(new[] { 1.0, 1.0, 1.0 }, 50, 8) - 166) < 0.001,
+            "3 个完整槽位宽度应精确为 166");
+        Assert(Math.Abs(DockTransitionMath.PanelWidth(new[] { 1.0 }, 50, 8) - 50) < 0.001,
+            "单槽位宽度应精确为 50");
+        Assert(DockTransitionMath.PanelWidth(Array.Empty<double>(), 50, 8) == 0,
+            "空列表宽度应为 0");
+        // 一个槽位从 1 收到 0 时总宽应单调平滑收缩至 2 个槽位宽度 (108)
+        double wFull = DockTransitionMath.PanelWidth(new[] { 1.0, 1.0, 1.0 }, 50, 8);
+        double wMid = DockTransitionMath.PanelWidth(new[] { 1.0, 0.5, 1.0 }, 50, 8);
+        double wZero = DockTransitionMath.PanelWidth(new[] { 1.0, 0.0, 1.0 }, 50, 8);
+        Assert(wFull > wMid && wMid > wZero && Math.Abs(wZero - 108) < 0.001,
+            $"槽位收拢宽度应平滑单调递减：{wFull} -> {wMid} -> {wZero}");
+
+        // 退场曲线边界与阶段：先淡出缩小，随后槽位平滑收拢归零
+        var ex0 = DockTransitionMath.EvalExit(0, 1.0, 1.0);
+        var exMid = DockTransitionMath.EvalExit(0.5, 1.0, 1.0);
+        var ex1 = DockTransitionMath.EvalExit(1.0, 1.0, 1.0);
+        Assert(ex0.Slot == 1.0 && ex0.Scale == 1.0 && ex0.Opacity == 1.0, "退场起点应保持原状");
+        Assert(exMid.Opacity < 0.15 && exMid.Slot > 0.1 && exMid.Slot < 0.9, "退场中段图标已大幅淡出且槽位正在平滑收拢");
+        Assert(ex1.Slot == 0 && ex1.Opacity == 0 && Math.Abs(ex1.Scale - 0.35) < 0.001, "退场终点槽位与透明度归零");
+
+        // 入场曲线边界与阶段：先腾出槽位，随后图标柔和放大淡入
+        var en0 = DockTransitionMath.EvalEnter(0, 0.0, 0.45);
+        var enMid = DockTransitionMath.EvalEnter(0.5, 0.0, 0.45);
+        var en1 = DockTransitionMath.EvalEnter(1.0, 0.0, 0.45);
+        Assert(en0.Slot == 0 && en0.Opacity == 0 && Math.Abs(en0.Scale - 0.45) < 0.001, "入场起点槽位和透明度应为 0");
+        Assert(enMid.Slot > 0.7 && enMid.Opacity > 0 && enMid.Opacity < 0.45, "入场中段先腾槽位再柔和淡入");
+        Assert(Math.Abs(en1.Slot - 1.0) < 0.001 && Math.Abs(en1.Scale - 1.0) < 0.001 && Math.Abs(en1.Opacity - 0.45) < 0.001,
+            "入场终点应精确还原失效项/正常项的目标不透明度");
+
+        // 重排滑移曲线
+        Assert(Math.Abs(DockTransitionMath.EvalSlide(0, 100) - 100) < 0.001, "滑移起点应等于旧偏移");
+        Assert(DockTransitionMath.EvalSlide(0.5, 100) < 20, "EaseOutCubic 中段已平滑减速接近终点");
+        Assert(Math.Abs(DockTransitionMath.EvalSlide(1.0, 100)) < 0.001, "滑移终点归零");
     }
 }

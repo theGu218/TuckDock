@@ -66,10 +66,12 @@ internal sealed class DockMotion(Border frame, DockPanel panel)
     private readonly TranslateTransform _slide = new();
     private int _effect, _anchor;
     private bool _enter;
+    internal Action? BeforePlay { get; set; }
     internal bool Active => _clock.IsRunning;
 
     internal void Play(AppSettings prefs, bool enter, Action? done = null)
     {
+        BeforePlay?.Invoke();
         int effect = enter ? prefs.RevealEffect : prefs.HideEffect;
         if (!prefs.Motion || !SystemParameters.ClientAreaAnimation || effect == 3)
         {

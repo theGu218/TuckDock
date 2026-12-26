@@ -23,6 +23,21 @@ public class DockPanel : Panel
     internal int AfterTools, BeforeRunning;
     internal System.Windows.Media.Brush Divider = System.Windows.Media.Brushes.SlateGray;
 
+    /// <summary>图标槽位占比（0..1），用于在增删图标时平滑展开或收拢占位。</summary>
+    internal static readonly DependencyProperty SlotFactorProperty = DependencyProperty.RegisterAttached(
+        "SlotFactor", typeof(double), typeof(DockPanel),
+        new FrameworkPropertyMetadata(1.0, FrameworkPropertyMetadataOptions.AffectsMeasure | FrameworkPropertyMetadataOptions.AffectsArrange));
+
+    internal static double GetSlotFactor(DependencyObject element) => (double)element.GetValue(SlotFactorProperty);
+    internal static void SetSlotFactor(DependencyObject element, double value) => element.SetValue(SlotFactorProperty, value);
+
+    /// <summary>标记正在执行退场动画的图标：不再参与点击、悬停和布局计数。</summary>
+    internal static readonly DependencyProperty IsExitingProperty = DependencyProperty.RegisterAttached(
+        "IsExiting", typeof(bool), typeof(DockPanel), new PropertyMetadata(false));
+
+    internal static bool GetIsExiting(DependencyObject element) => (bool)element.GetValue(IsExitingProperty);
+    internal static void SetIsExiting(DependencyObject element, bool value) => element.SetValue(IsExitingProperty, value);
+
     // 分层窗口完全透明的像素会穿透到下层窗口。只给入口和图像加最低非零透明度，
     // 不让图标之间的空白、上方预留的动画空间变成点击目标。
     internal static readonly Brush HitSurface = new SolidColorBrush(Color.FromArgb(1, 0, 0, 0));
@@ -61,7 +76,7 @@ public class DockPanel : Panel
     internal Border? EntryFor(object source)
     {
         for (var child = source as Visual; child != null && child != this; child = VisualTreeHelper.GetParent(child) as Visual)
-            if (child is Border tile && tile.Parent == this) return tile;
+            if (child is Border tile && tile.Parent == this && !GetIsExiting(tile)) return tile;
         return null;
     }
 
@@ -86,13 +101,14 @@ public class DockPanel : Panel
     {
         double zoom = MaxScale - 1;
         TopAllowance = prefs.Lift + BaseSize * zoom / 2 + 2;
-        foreach (Border tile in Children)
+        var active = Children.Cast<Border>().Where(tile => !GetIsExiting(tile)).ToList();
+        foreach (Border tile in active)
         {
             ToolTipService.SetPlacement(tile, System.Windows.Controls.Primitives.PlacementMode.Top);
             ToolTipService.SetVerticalOffset(tile, -TopAllowance - 2);
         }
         // 按最宽的文件夹底板计算，每侧有 2 个逻辑像素的边距。
-        _hover.Bind(Children.Cast<Border>(), prefs, BaseSize + Spacing, zoom, prefs.Lift, BaseSize - 4);
+        _hover.Bind(active, prefs, BaseSize + Spacing, zoom, prefs.Lift, BaseSize - 4);
     }
 
     /// <summary>以面板内的横坐标更新悬停目标。</summary>
@@ -104,14 +120,27 @@ public class DockPanel : Panel
 
     protected override Size MeasureOverride(Size availableSize)
     {
-        foreach (UIElement child in InternalChildren) child.Measure(new Size(BaseSize, BaseSize));
-        return new Size(Math.Max(0, InternalChildren.Count * (BaseSize + Spacing) - Spacing), BaseSize);
+        var factors = new double[InternalChildren.Count];
+        for (int i = 0; i < InternalChildren.Count; i++)
+        {
+            UIElement child = InternalChildren[i];
+            child.Measure(new Size(BaseSize, BaseSize));
+            factors[i] = GetSlotFactor(child);
+        }
+        return new Size(DockTransitionMath.PanelWidth(factors, BaseSize, Spacing), BaseSize);
     }
 
     protected override Size ArrangeOverride(Size finalSize)
     {
+        double x = 0;
         for (int i = 0; i < InternalChildren.Count; i++)
-            InternalChildren[i].Arrange(new Rect(i * (BaseSize + Spacing), 0, BaseSize, BaseSize));
+        {
+            UIElement child = InternalChildren[i];
+            double factor = Math.Max(0, GetSlotFactor(child));
+            double offset = (factor * BaseSize - BaseSize) / 2;
+            child.Arrange(new Rect(x + offset, 0, BaseSize, BaseSize));
+            x += factor * (BaseSize + Spacing);
+        }
         return finalSize;
     }
 }

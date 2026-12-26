@@ -7,6 +7,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using TuckDock.Models;
 using TuckDock.Services;
@@ -145,7 +146,7 @@ public partial class DockWindow
             ApplyPinnedRunningDots(nextRunningPaths);
             return;
         }
-        RenderDock();
+        SyncDockAnimated();
     }
 
     private bool IsSameUnpinnedLayout(out HashSet<string> nextRunningPaths)
@@ -168,59 +169,340 @@ public partial class DockWindow
             string canonical = win.CanonicalKey;
             if (seen.Add(canonical)) nextUnpinned.Add(canonical);
         }
-        int currentRunningCount = _panel.Children.Count - _panel.BeforeRunning;
-        if (currentRunningCount != nextUnpinned.Count) return false;
+        var currentRunning = new List<string>();
+        foreach (Border tile in _panel.Children)
+        {
+            if (DockPanel.GetIsExiting(tile)) continue;
+            if (tile.Tag is string existingPath) currentRunning.Add(existingPath);
+        }
+        if (currentRunning.Count != nextUnpinned.Count) return false;
         for (int i = 0; i < nextUnpinned.Count; i++)
         {
-            if (_panel.Children[_panel.BeforeRunning + i] is not Border tile ||
-                tile.Tag is not string existingPath ||
-                !string.Equals(existingPath, nextUnpinned[i], StringComparison.OrdinalIgnoreCase))
+            if (!string.Equals(currentRunning[i], nextUnpinned[i], StringComparison.OrdinalIgnoreCase))
                 return false;
         }
         return true;
     }
 
+    private bool AnimateTiles => !_preview && IsLoaded && IsVisible && Settings.Motion && SystemParameters.ClientAreaAnimation;
+
     private void ApplyPinnedRunningDots(HashSet<string> nextRunningPaths)
     {
         _runningPaths.Clear();
         foreach (var k in nextRunningPaths) _runningPaths.Add(k);
-        int end = Math.Min(_panel.BeforeRunning, _panel.Children.Count);
-        for (int i = Math.Max(0, _panel.AfterTools); i < end; i++)
+        bool animate = AnimateTiles;
+        foreach (Border tile in _panel.Children)
         {
-            if (_panel.Children[i] is not Border tile || tile.Tag is not DockItem item || item.IsGroup) continue;
+            if (DockPanel.GetIsExiting(tile) || tile.Tag is not DockItem item || item.IsGroup || item == _more) continue;
             bool running = _runningPaths.Contains(AppPath(item));
-            SetTileRunningDot(tile, running);
+            SetTileRunningDot(tile, running, animate, Settings.Speed);
         }
     }
 
-    private static void SetTileRunningDot(Border tile, bool running)
+    private static void SetTileRunningDot(Border tile, bool running, bool animate = false, int speed = 100)
     {
         if (tile.Child is not Decorator dec) return;
+        double durationMs = (running ? 160.0 : 140.0) * 100.0 / Math.Max(50, speed);
         if (dec.Child is Grid { Name: "RunningIcon" } grid)
         {
-            if (running) return;
-            var surface = grid.Children[0];
-            grid.Children.Clear();
-            dec.Child = surface;
+            var dot = grid.Children.OfType<Ellipse>().FirstOrDefault();
+            if (running)
+            {
+                if (dot != null && Equals(dot.Tag, "off"))
+                {
+                    dot.Tag = "on";
+                    AnimateDot(dot, show: true, animate ? durationMs : 0);
+                }
+                return;
+            }
+            if (!animate || dot == null)
+            {
+                var surface = grid.Children[0];
+                grid.Children.Clear();
+                dec.Child = surface;
+                return;
+            }
+            if (Equals(dot.Tag, "off")) return;
+            dot.Tag = "off";
+            AnimateDot(dot, show: false, durationMs, () => {
+                if (!Equals(dot.Tag, "off")) return;
+                if (ReferenceEquals(dec.Child, grid) && grid.Children.Count > 0)
+                {
+                    var surface = grid.Children[0];
+                    grid.Children.Clear();
+                    dec.Child = surface;
+                }
+            });
         }
         else if (running && dec.Child is UIElement surface)
         {
-            dec.Child = null;
-            dec.Child = new Grid
+            var scale = new ScaleTransform(animate ? 0.4 : 1.0, animate ? 0.4 : 1.0);
+            var dot = new Ellipse
             {
-                Name = "RunningIcon",
-                Children =
-                {
-                    surface,
-                    new Ellipse
-                    {
-                        Width = 5, Height = 5, Fill = Brushes.White,
-                        Stroke = Brushes.SlateGray, StrokeThickness = .6,
-                        VerticalAlignment = VerticalAlignment.Bottom,
-                    },
-                },
+                Width = 5, Height = 5, Fill = Brushes.White,
+                Stroke = Brushes.SlateGray, StrokeThickness = .6,
+                VerticalAlignment = VerticalAlignment.Bottom,
+                Opacity = animate ? 0 : 1,
+                RenderTransformOrigin = new Point(0.5, 0.5),
+                RenderTransform = scale,
+                Tag = "on",
             };
+            dec.Child = null;
+            dec.Child = new Grid { Name = "RunningIcon", Children = { surface, dot } };
+            if (animate) AnimateDot(dot, show: true, durationMs);
         }
+    }
+
+    private static void AnimateDot(Ellipse dot, bool show, double durationMs, Action? onDone = null)
+    {
+        if (dot.RenderTransform is not ScaleTransform scale)
+        {
+            scale = new ScaleTransform(show ? 0.4 : 1.0, show ? 0.4 : 1.0);
+            dot.RenderTransformOrigin = new Point(0.5, 0.5);
+            dot.RenderTransform = scale;
+        }
+        if (durationMs <= 0)
+        {
+            dot.BeginAnimation(UIElement.OpacityProperty, null);
+            scale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+            scale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+            dot.Opacity = show ? 1 : 0;
+            scale.ScaleX = scale.ScaleY = show ? 1 : 0.4;
+            onDone?.Invoke();
+            return;
+        }
+        var dur = TimeSpan.FromMilliseconds(durationMs);
+        var ease = new CubicEase { EasingMode = show ? EasingMode.EaseOut : EasingMode.EaseIn };
+        var fade = new DoubleAnimation(show ? 1 : 0, dur) { EasingFunction = ease };
+        var grow = new DoubleAnimation(show ? 1 : 0.35, dur) { EasingFunction = ease };
+        if (onDone != null) fade.Completed += (_, _) => onDone();
+        dot.BeginAnimation(UIElement.OpacityProperty, fade);
+        scale.BeginAnimation(ScaleTransform.ScaleXProperty, grow);
+        scale.BeginAnimation(ScaleTransform.ScaleYProperty, grow);
+    }
+
+    private void OnTransitionsSettled()
+    {
+        RecomputeBeforeRunning();
+        _panel.BindHover(Settings);
+        _panel.InvalidateVisual();
+        UpdateLayout();
+        AutoHide.PositionAtBottom();
+        ApplyGlass(this, AutoHide.IsOverWindow);
+    }
+
+    private void RecomputeBeforeRunning()
+    {
+        int firstRunning = _panel.Children.Count;
+        for (int i = Math.Max(0, _panel.AfterTools); i < _panel.Children.Count; i++)
+        {
+            if (_panel.Children[i] is Border tile && !DockPanel.GetIsExiting(tile) && tile.Tag is string)
+            {
+                firstRunning = i;
+                break;
+            }
+        }
+        _panel.BeforeRunning = firstRunning;
+    }
+
+    private static void RefreshGroupArtwork(Border tile, DockItem group)
+    {
+        if (tile.Child is not Decorator dec) return;
+        UIElement? container = dec.Child is Grid { Name: "RunningIcon" } g ? g.Children[0] : dec.Child;
+        if (container is Border surface)
+        {
+            var fresh = Artwork(group);
+            fresh.IsHitTestVisible = false;
+            if (fresh is FrameworkElement fe)
+            {
+                surface.Margin = fe.Margin;
+                fe.Margin = new Thickness(0);
+            }
+            surface.Child = fresh;
+        }
+    }
+
+    /// <summary>
+    /// 增量平滑更新主栏图标（方案 A）：仅对增删/重排的槽位做缩小淡出、放大淡入与平滑合拢，
+    /// 保持未变图标原位不销毁不闪烁；布局尺寸变化、预览或关闭动效时回退完整 RenderDock。
+    /// </summary>
+    private void SyncDockAnimated(bool refreshGroups = false)
+    {
+        if (!AnimateTiles || _motion.Active || _panel.Children.Count == 0)
+        {
+            RenderDock();
+            return;
+        }
+        MaxWidth = AvailableWidth();
+        var plan = PlanApps();
+        if (plan.Layout.Size != _panel.BaseSize || plan.Layout.Gap != _panel.Spacing || plan.Layout.Tools != _panel.AfterTools)
+        {
+            RenderDock();
+            return;
+        }
+
+        // 收集当前工具区之后的所有现有槽位与当前横坐标
+        var oldTiles = new List<Border>();
+        var oldX = new Dictionary<Border, double>();
+        var existingPins = new Dictionary<DockItem, Border>();
+        var existingRunning = new Dictionary<string, Border>(StringComparer.OrdinalIgnoreCase);
+        Border? existingMore = null;
+
+        for (int i = _panel.AfterTools; i < _panel.Children.Count; i++)
+        {
+            if (_panel.Children[i] is not Border tile) continue;
+            oldTiles.Add(tile);
+            bool exiting = DockPanel.GetIsExiting(tile);
+            if (!exiting) oldX[tile] = tile.TranslatePoint(new Point(0, 0), _panel).X;
+            if (tile.Tag == _more)
+            {
+                if (!exiting) existingMore = tile;
+            }
+            else if (tile.Tag is DockItem pinItem)
+            {
+                if (!existingPins.ContainsKey(pinItem) || !exiting) existingPins[pinItem] = tile;
+            }
+            else if (tile.Tag is string runPath)
+            {
+                if (!existingRunning.ContainsKey(runPath) || !exiting) existingRunning[runPath] = tile;
+            }
+        }
+
+        var desiredLive = new List<Border>();
+        var used = new HashSet<Border>();
+        var surviving = new List<Border>();
+        var entering = new List<(Border Tile, double TargetOpacity, double StartSlot)>();
+
+        foreach (var item in plan.VisiblePins)
+        {
+            double targetOp = item.IsMissing ? .45 : 1.0;
+            bool isRun = !item.IsGroup && _runningPaths.Count > 0 && _runningPaths.Contains(AppPath(item));
+            if (existingPins.TryGetValue(item, out var reused))
+            {
+                used.Add(reused);
+                reused.ToolTip = item.Name;
+                if (refreshGroups && item.IsGroup) RefreshGroupArtwork(reused, item);
+                if (!item.IsGroup) SetTileRunningDot(reused, isRun, animate: true, Settings.Speed);
+                if (DockPanel.GetIsExiting(reused))
+                    entering.Add((reused, targetOp, DockPanel.GetSlotFactor(reused)));
+                else
+                {
+                    reused.Opacity = targetOp;
+                    surviving.Add(reused);
+                }
+                desiredLive.Add(reused);
+            }
+            else
+            {
+                var fresh = PinnedTile(item);
+                DockPanel.PrepareTile(fresh);
+                DockPanel.SetSlotFactor(fresh, 0);
+                fresh.Opacity = 0;
+                used.Add(fresh);
+                entering.Add((fresh, targetOp, 0));
+                desiredLive.Add(fresh);
+            }
+        }
+
+        foreach (var item in plan.VisibleRunning)
+        {
+            if (existingRunning.TryGetValue(item.Path, out var reused))
+            {
+                used.Add(reused);
+                if (DockPanel.GetIsExiting(reused))
+                    entering.Add((reused, 1.0, DockPanel.GetSlotFactor(reused)));
+                else
+                    surviving.Add(reused);
+                desiredLive.Add(reused);
+            }
+            else
+            {
+                var fresh = RunningTile(item);
+                DockPanel.PrepareTile(fresh);
+                DockPanel.SetSlotFactor(fresh, 0);
+                fresh.Opacity = 0;
+                used.Add(fresh);
+                entering.Add((fresh, 1.0, 0));
+                desiredLive.Add(fresh);
+            }
+        }
+
+        if (plan.Layout.More)
+        {
+            var moreTile = BuildMoreTile(plan.OverflowAll, plan.HiddenCount, plan.OverflowHasRunning);
+            DockPanel.PrepareTile(moreTile);
+            used.Add(moreTile);
+            if (existingMore != null)
+            {
+                // 已有叠放入口时原地替换为刷新后的徽标与 2x2 缩略图，避免跳动。
+                used.Add(existingMore);
+                int idx = _panel.Children.IndexOf(existingMore);
+                if (idx >= 0) _panel.Children[idx] = moreTile;
+            }
+            else
+            {
+                DockPanel.SetSlotFactor(moreTile, 0);
+                moreTile.Opacity = 0;
+                entering.Add((moreTile, 1.0, 0));
+            }
+            desiredLive.Add(moreTile);
+        }
+        else if (_folder?.Group == _more)
+        {
+            _folder.Close();
+        }
+
+        // 将已移除/正在退场的旧图标保留在它原本邻接的相对位置，让两侧图标顺着槽位自然合拢。
+        var newlyExiting = new List<Border>();
+        var targetSequence = new List<Border>(desiredLive);
+        for (int i = 0; i < oldTiles.Count; i++)
+        {
+            var old = oldTiles[i];
+            if (used.Contains(old)) continue;
+            if (!DockPanel.GetIsExiting(old)) newlyExiting.Add(old);
+            int insertAt = targetSequence.Count;
+            for (int j = i + 1; j < oldTiles.Count; j++)
+            {
+                int nextIdx = targetSequence.IndexOf(oldTiles[j]);
+                if (nextIdx >= 0) { insertAt = nextIdx; break; }
+            }
+            targetSequence.Insert(insertAt, old);
+        }
+
+        if (newlyExiting.Count > 0) ClosePreview();
+
+        // 最小化同步 Children：未变动的图标不会被移除重建，彻底消除整栏闪动与 Unloaded 抖动。
+        for (int i = 0; i < targetSequence.Count; i++)
+        {
+            int pos = _panel.AfterTools + i;
+            var want = targetSequence[i];
+            if (pos < _panel.Children.Count && ReferenceEquals(_panel.Children[pos], want)) continue;
+            int existingIdx = _panel.Children.IndexOf(want);
+            if (existingIdx >= 0) _panel.Children.RemoveAt(existingIdx);
+            _panel.Children.Insert(Math.Min(pos, _panel.Children.Count), want);
+        }
+        while (_panel.Children.Count > _panel.AfterTools + targetSequence.Count)
+            _panel.Children.RemoveAt(_panel.Children.Count - 1);
+
+        RecomputeBeforeRunning();
+        UpdateLayout();
+
+        foreach (var tile in surviving)
+        {
+            if (!oldX.TryGetValue(tile, out double prevX)) continue;
+            double nowX = tile.TranslatePoint(new Point(0, 0), _panel).X;
+            double dx = prevX - nowX;
+            if (Math.Abs(dx) > 1.0) _transitions.TrackSlide(tile, dx, Settings.Speed);
+        }
+        foreach (var tile in newlyExiting)
+            _transitions.TrackExit(tile, Settings.Speed);
+        foreach (var (tile, targetOp, startSlot) in entering)
+            _transitions.TrackEnter(tile, targetOp, Settings.Speed, startSlot);
+
+        _panel.BindHover(Settings);
+        _panel.InvalidateVisual();
+        AutoHide.PositionAtBottom();
+        ApplyGlass(this, AutoHide.IsOverWindow);
     }
 
     internal string AppPath(DockItem item)
@@ -273,7 +555,25 @@ public partial class DockWindow
         return win;
     }
 
-    private void ArrangeApps()
+    private readonly struct AppPlan(
+        DockLayout layout,
+        List<Border> tools,
+        List<DockItem> visiblePins,
+        List<DockItem> visibleRunning,
+        List<DockItem> overflowAll,
+        int hiddenCount,
+        bool overflowHasRunning)
+    {
+        internal readonly DockLayout Layout = layout;
+        internal readonly List<Border> Tools = tools;
+        internal readonly List<DockItem> VisiblePins = visiblePins;
+        internal readonly List<DockItem> VisibleRunning = visibleRunning;
+        internal readonly List<DockItem> OverflowAll = overflowAll;
+        internal readonly int HiddenCount = hiddenCount;
+        internal readonly bool OverflowHasRunning = overflowHasRunning;
+    }
+
+    private AppPlan PlanApps()
     {
         _runningPaths.Clear();
         var running = new List<DockItem>();
@@ -302,21 +602,17 @@ public partial class DockWindow
         var layout = Settings.AutoOverflow
             ? DockLayout.Fit(width, Settings.Size, Settings.MinimumSize, Settings.Gap, tools.Count, _items.Count, running.Count)
             : new DockLayout(Settings.Size, Settings.Gap, tools.Count, _items.Count, running.Count, false);
-        foreach (var tool in tools.Take(layout.Tools)) _panel.Children.Add(tool);
-        _panel.AfterTools = layout.Tools;
-        _panel.BaseSize = layout.Size;
-        _panel.Spacing = layout.Gap;
 
         _overflowPins.Clear();
         _overflowRunning.Clear();
+        var visiblePins = new List<DockItem>();
+        var visibleRunning = new List<DockItem>();
 
         if (!layout.More)
         {
-            foreach (var item in _items) _panel.Children.Add(PinnedTile(item));
-            _panel.BeforeRunning = _panel.Children.Count;
-            foreach (var item in running) _panel.Children.Add(RunningTile(item));
-            if (_folder?.Group == _more) _folder.Close();
-            return;
+            visiblePins.AddRange(_items);
+            visibleRunning.AddRange(running);
+            return new AppPlan(layout, tools, visiblePins, visibleRunning, new List<DockItem>(), 0, false);
         }
 
         // D4：按智能优先级挑出留在主栏的槽位，同时在主栏与叠放图标内严格保留原有顺序。
@@ -342,31 +638,55 @@ public partial class DockWindow
         var kept = DockLayout.PickVisible(candidates, appSlots);
         for (int i = 0; i < _items.Count; i++)
         {
-            if (kept.Contains(i)) _panel.Children.Add(PinnedTile(_items[i]));
+            if (kept.Contains(i)) visiblePins.Add(_items[i]);
             else _overflowPins.Add(_items[i]);
         }
-        _panel.BeforeRunning = _panel.Children.Count;
         for (int j = 0; j < running.Count; j++)
         {
-            if (kept.Contains(_items.Count + j)) _panel.Children.Add(RunningTile(running[j]));
+            if (kept.Contains(_items.Count + j)) visibleRunning.Add(running[j]);
             else _overflowRunning.Add(running[j]);
         }
 
-        // D3：用与左侧文件夹同款的 2×2 叠放缩略图 + 角标 +N 替代生硬的「| ⋯」。
         var overflowAll = new List<DockItem>();
         overflowAll.AddRange(_overflowPins);
         overflowAll.AddRange(_overflowRunning);
         int hiddenCount = (tools.Count - layout.Tools) + overflowAll.Count;
         bool hiddenHasRunning = _overflowRunning.Count > 0 ||
             _overflowPins.Any(p => !p.IsGroup && _runningPaths.Contains(AppPath(p)));
+        return new AppPlan(layout, tools, visiblePins, visibleRunning, overflowAll, hiddenCount, hiddenHasRunning);
+    }
 
+    private Border BuildMoreTile(List<DockItem> overflowAll, int hiddenCount, bool hiddenHasRunning)
+    {
         _more.Name = L($"叠放应用 (+{hiddenCount})", $"More apps (+{hiddenCount})");
         var stackArt = BuildOverflowArtwork(overflowAll, hiddenCount);
         var button = ButtonTile(stackArt, _more.Name, () => ShowFolder(_more));
         button.Name = "MoreApps";
         button.Tag = _more;
         if (hiddenHasRunning) Mark(button);
-        _panel.Children.Add(button);
+        return button;
+    }
+
+    private void ArrangeApps()
+    {
+        var plan = PlanApps();
+        foreach (var tool in plan.Tools.Take(plan.Layout.Tools)) _panel.Children.Add(tool);
+        _panel.AfterTools = plan.Layout.Tools;
+        _panel.BaseSize = plan.Layout.Size;
+        _panel.Spacing = plan.Layout.Gap;
+
+        foreach (var item in plan.VisiblePins) _panel.Children.Add(PinnedTile(item));
+        _panel.BeforeRunning = _panel.Children.Count;
+        foreach (var item in plan.VisibleRunning) _panel.Children.Add(RunningTile(item));
+
+        if (!plan.Layout.More)
+        {
+            if (_folder?.Group == _more) _folder.Close();
+            return;
+        }
+
+        // D3：用与左侧文件夹同款的 2×2 叠放缩略图 + 角标 +N 替代生硬的「| ⋯」。
+        _panel.Children.Add(BuildMoreTile(plan.OverflowAll, plan.HiddenCount, plan.OverflowHasRunning));
     }
 
     private UIElement BuildOverflowArtwork(List<DockItem> hidden, int count)

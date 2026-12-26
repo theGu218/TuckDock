@@ -23,6 +23,7 @@ public partial class DockWindow : Window
     private readonly DockPanel _panel = new() { Background = Brushes.Transparent, Margin = new Thickness(13, 8, 13, 8) };
     private readonly Border _frame = new();
     private readonly DockMotion _motion;
+    private readonly DockTileTransition _transitions;
     private readonly DockConfigService _config;
     private readonly List<DockItem> _items;
     private readonly ShortcutStore _store;
@@ -63,6 +64,8 @@ public partial class DockWindow : Window
         ResizeMode = ResizeMode.NoResize;
         UseLayoutRounding = true;
         _motion = new DockMotion(_frame, _panel);
+        _transitions = new DockTileTransition(_panel, OnTransitionsSettled);
+        _motion.BeforePlay = () => _transitions.FinishImmediately();
         AutoHide = new AutoHideController(this) { Motion = _motion };
         AutoHide.OnPointerOutside = () => {
             if (_panel.HasPointer && !_panel.IsMouseCaptureWithin) _panel.LeavePointer();
@@ -134,6 +137,7 @@ public partial class DockWindow : Window
         };
         Closed += (_, _) => {
             ClosePreview();
+            _transitions.FinishImmediately();
             _windowDebounce.Stop();
             if (_foreground != null) _foreground.WindowsChanged -= ScheduleWindowSync;
             _foreground?.Dispose();
@@ -203,6 +207,7 @@ public partial class DockWindow : Window
 
     internal void PreviewMotion()
     {
+        _transitions.FinishImmediately();
         AutoHide.Suspended = false;
         AutoHide.Expand(false);
         _motion.Stop();
@@ -312,6 +317,7 @@ public partial class DockWindow : Window
     public void RenderDock()
     {
         ClosePreview();
+        _transitions.FinishImmediately();
         AutoHide.FinishMotion();
         AutoHide.Preferences = Settings;
         AutoHide.IdleHideMs = Settings.IdleMs;
@@ -381,7 +387,7 @@ public partial class DockWindow : Window
     {
         Edit(() => item.Name = value, refreshFolder: false);
         // 改名时保留当前按钮，避免鼠标松开时点击目标被重建。
-        var tile = _panel.Children.OfType<Border>().FirstOrDefault(t => t.Tag == item);
+        var tile = _panel.Children.OfType<Border>().FirstOrDefault(t => t.Tag == item && !DockPanel.GetIsExiting(t));
         if (tile != null) tile.ToolTip = item.Name;
     }
 
@@ -405,7 +411,7 @@ public partial class DockWindow : Window
 
     internal double FolderCenter(DockItem item)
     {
-        var tile = _panel.Children.OfType<Border>().FirstOrDefault(t => t.Tag == item);
+        var tile = _panel.Children.OfType<Border>().FirstOrDefault(t => t.Tag == item && !DockPanel.GetIsExiting(t));
         return Left + (tile?.TranslatePoint(new Point(tile.ActualWidth / 2, 0), this).X ?? ActualWidth / 2);
     }
 

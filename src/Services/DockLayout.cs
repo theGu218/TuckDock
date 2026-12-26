@@ -104,3 +104,53 @@ internal readonly struct DockLayout(int size, int gap, int tools, int pins, int 
         return 4;                              // 已固定未运行：按最近使用时间降序，最久未用最先收起
     }
 }
+
+/// <summary>图标入场/退场/重排过渡曲线与动态槽位宽度计算（纯函数，供 DockPanel 与单测共用）。</summary>
+internal static class DockTransitionMath
+{
+    internal static double Clamp01(double value) => value < 0 ? 0 : value > 1 ? 1 : value;
+
+    internal static double EaseOutCubic(double t)
+    {
+        double u = 1.0 - Clamp01(t);
+        return 1.0 - u * u * u;
+    }
+
+    /// <summary>按各槽位权重（0..1）计算整排总宽度；全为 1 时与 N*(size+gap)-gap 完全一致。</summary>
+    internal static double PanelWidth(System.Collections.Generic.IReadOnlyList<double> slotFactors, double baseSize, double spacing)
+    {
+        double sum = 0;
+        for (int i = 0; i < slotFactors.Count; i++)
+            if (slotFactors[i] > 0) sum += slotFactors[i];
+        if (sum <= 0) return 0;
+        return Math.Max(0, sum * (baseSize + spacing) - spacing * Math.Min(1.0, sum));
+    }
+
+    /// <summary>退场曲线：前 65% 先柔和缩小并淡出，15%~100% 平滑收拢槽位，避免与邻图标重叠。</summary>
+    internal static (double Slot, double Scale, double Opacity) EvalExit(double progress, double startSlot, double startOpacity)
+    {
+        double p = Clamp01(progress);
+        double visual = EaseOutCubic(p / 0.65);
+        double slotEase = p <= 0.15 ? 0 : EaseOutCubic((p - 0.15) / 0.85);
+        return (
+            Math.Max(0, startSlot * (1.0 - slotEase)),
+            1.0 - 0.65 * visual,
+            Math.Max(0, startOpacity * (1.0 - visual)));
+    }
+
+    /// <summary>入场曲线：前 78% 平滑腾出空位，18%~100% 柔和放大并淡入。</summary>
+    internal static (double Slot, double Scale, double Opacity) EvalEnter(double progress, double startSlot, double targetOpacity)
+    {
+        double p = Clamp01(progress);
+        double slotEase = EaseOutCubic(p / 0.78);
+        double visual = p <= 0.18 ? 0 : EaseOutCubic((p - 0.18) / 0.82);
+        return (
+            startSlot + (1.0 - startSlot) * slotEase,
+            0.45 + 0.55 * visual,
+            Math.Max(0, targetOpacity * visual));
+    }
+
+    /// <summary>重排滑移：从旧横坐标差值平滑归零。</summary>
+    internal static double EvalSlide(double progress, double startDx) =>
+        startDx * (1.0 - EaseOutCubic(progress));
+}
