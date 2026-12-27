@@ -23,10 +23,11 @@ public class DockPanel : Panel
     internal int AfterTools, BeforeRunning;
     internal System.Windows.Media.Brush Divider = System.Windows.Media.Brushes.SlateGray;
 
-    /// <summary>图标槽位占比（0..1），用于在增删图标时平滑展开或收拢占位。</summary>
+    /// <summary>图标槽位占比（0..1），用于在增删图标时平滑展开或收拢占位；必须通知父 DockPanel 重新测量排版。</summary>
     internal static readonly DependencyProperty SlotFactorProperty = DependencyProperty.RegisterAttached(
         "SlotFactor", typeof(double), typeof(DockPanel),
-        new FrameworkPropertyMetadata(1.0, FrameworkPropertyMetadataOptions.AffectsMeasure | FrameworkPropertyMetadataOptions.AffectsArrange));
+        new FrameworkPropertyMetadata(1.0,
+            FrameworkPropertyMetadataOptions.AffectsParentMeasure | FrameworkPropertyMetadataOptions.AffectsParentArrange));
 
     internal static double GetSlotFactor(DependencyObject element) => (double)element.GetValue(SlotFactorProperty);
     internal static void SetSlotFactor(DependencyObject element, double value) => element.SetValue(SlotFactorProperty, value);

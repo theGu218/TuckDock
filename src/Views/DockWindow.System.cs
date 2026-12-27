@@ -285,6 +285,8 @@ public partial class DockWindow
     {
         RecomputeBeforeRunning();
         _panel.BindHover(Settings);
+        _panel.InvalidateMeasure();
+        _panel.InvalidateArrange();
         _panel.InvalidateVisual();
         UpdateLayout();
         AutoHide.PositionAtBottom();
@@ -370,7 +372,7 @@ public partial class DockWindow
 
         var desiredLive = new List<Border>();
         var used = new HashSet<Border>();
-        var surviving = new List<Border>();
+        var surviving = new List<(Border Tile, double TargetOpacity)>();
         var entering = new List<(Border Tile, double TargetOpacity, double StartSlot)>();
 
         foreach (var item in plan.VisiblePins)
@@ -385,10 +387,10 @@ public partial class DockWindow
                 if (!item.IsGroup) SetTileRunningDot(reused, isRun, animate: true, Settings.Speed);
                 if (DockPanel.GetIsExiting(reused))
                     entering.Add((reused, targetOp, DockPanel.GetSlotFactor(reused)));
-                else
+                else if (!_transitions.IsEntering(reused))
                 {
                     reused.Opacity = targetOp;
-                    surviving.Add(reused);
+                    surviving.Add((reused, targetOp));
                 }
                 desiredLive.Add(reused);
             }
@@ -411,8 +413,8 @@ public partial class DockWindow
                 used.Add(reused);
                 if (DockPanel.GetIsExiting(reused))
                     entering.Add((reused, 1.0, DockPanel.GetSlotFactor(reused)));
-                else
-                    surviving.Add(reused);
+                else if (!_transitions.IsEntering(reused))
+                    surviving.Add((reused, 1.0));
                 desiredLive.Add(reused);
             }
             else
@@ -487,12 +489,12 @@ public partial class DockWindow
         RecomputeBeforeRunning();
         UpdateLayout();
 
-        foreach (var tile in surviving)
+        foreach (var (tile, targetOp) in surviving)
         {
             if (!oldX.TryGetValue(tile, out double prevX)) continue;
             double nowX = tile.TranslatePoint(new Point(0, 0), _panel).X;
             double dx = prevX - nowX;
-            if (Math.Abs(dx) > 1.0) _transitions.TrackSlide(tile, dx, Settings.Speed);
+            if (Math.Abs(dx) > 1.0) _transitions.TrackSlide(tile, dx, targetOp, Settings.Speed);
         }
         foreach (var tile in newlyExiting)
             _transitions.TrackExit(tile, Settings.Speed);

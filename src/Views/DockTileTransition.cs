@@ -51,6 +51,13 @@ internal sealed class DockTileTransition(DockPanel panel, Action onSettled)
 
     internal bool Active => _running;
 
+    internal bool IsEntering(Border tile)
+    {
+        for (int i = 0; i < _entries.Count; i++)
+            if (ReferenceEquals(_entries[i].Tile, tile) && _entries[i].Kind == Kind.Enter) return true;
+        return false;
+    }
+
     private double NowMs()
     {
         if (!_clock.IsRunning) _clock.Start();
@@ -84,12 +91,12 @@ internal sealed class DockTileTransition(DockPanel panel, Action onSettled)
         EnsureRunning();
     }
 
-    internal void TrackSlide(Border tile, double startDx, int speed)
+    internal void TrackSlide(Border tile, double startDx, double targetOpacity, int speed)
     {
-        if (Math.Abs(startDx) < 0.75) return;
+        if (Math.Abs(startDx) < 0.75 || IsEntering(tile)) return;
         RemoveTrack(tile);
         double duration = 180.0 * 100.0 / Math.Max(50, speed);
-        var entry = new Entry(tile, Kind.Slide, NowMs(), duration, 1, tile.Opacity, tile.Opacity, startDx);
+        var entry = new Entry(tile, Kind.Slide, NowMs(), duration, 1, targetOpacity, targetOpacity, startDx);
         entry.Move.X = startDx;
         _entries.Add(entry);
         EnsureRunning();
@@ -111,12 +118,17 @@ internal sealed class DockTileTransition(DockPanel panel, Action onSettled)
             else ResetTile(e.Tile, e.TargetOpacity);
         }
         _entries.Clear();
-        // 防御性清理可能残留的退场节点
+        // 防御性清理可能残留的退场节点，并确保所有存活槽位占比恢复为 1.0。
         for (int i = panel.Children.Count - 1; i >= 0; i--)
         {
-            if (panel.Children[i] is Border tile && (DockPanel.GetIsExiting(tile) || exiting.Contains(tile)))
+            if (panel.Children[i] is not Border tile) continue;
+            if (DockPanel.GetIsExiting(tile) || exiting.Contains(tile))
                 panel.Children.RemoveAt(i);
+            else if (DockPanel.GetSlotFactor(tile) != 1.0)
+                DockPanel.SetSlotFactor(tile, 1.0);
         }
+        panel.InvalidateMeasure();
+        panel.InvalidateArrange();
     }
 
     private void RemoveTrack(Border tile)
@@ -182,11 +194,14 @@ internal sealed class DockTileTransition(DockPanel panel, Action onSettled)
             CompositionTarget.Rendering -= Render;
             _running = false;
             _clock.Reset();
+            panel.InvalidateMeasure();
+            panel.InvalidateArrange();
             onSettled();
         }
         else if (removedAny)
         {
             panel.InvalidateMeasure();
+            panel.InvalidateArrange();
         }
     }
 

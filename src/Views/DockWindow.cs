@@ -113,6 +113,7 @@ public partial class DockWindow : Window
         _frame.MouseRightButtonUp += (_, e) => { e.Handled = true; MainMenu(); };
         SourceInitialized += (_, _) => PreventActivation(this);
         SizeChanged += (_, _) => { AutoHide.PositionAtBottom(); ApplyGlass(this, AutoHide.IsOverWindow); };
+        IsVisibleChanged += (_, _) => { if (!IsVisible) _transitions.FinishImmediately(); };
         Loaded += (_, _) => {
             if (!_preview)
             {
