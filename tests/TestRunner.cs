@@ -956,6 +956,7 @@ internal static class TestRunner
         Run("v1.3.1 DragDrop_RelocateFromFolderToRoot", DragDropRelocateFromFolderToRoot);
         Run("v1.4.0 WindowSync_EventFilterAndStrategy1", WindowSyncEventFilterAndStrategy1);
         Run("v1.4.0 DockTransition_SlotWidthAndCurves", DockTransitionSlotWidthAndCurves);
+        Run("v1.4.1 RunningOrder_StableAppendAndReopen", RunningOrderStableAppendAndReopen);
 
         Console.WriteLine();
         Console.WriteLine($"PASSED: {_passed}  FAILED: {_failed}");
@@ -2684,5 +2685,25 @@ internal static class TestRunner
         Assert(Math.Abs(DockTransitionMath.EvalSlide(0, 100) - 100) < 0.001, "滑移起点应等于旧偏移");
         Assert(DockTransitionMath.EvalSlide(0.5, 100) < 20, "EaseOutCubic 中段已平滑减速接近终点");
         Assert(Math.Abs(DockTransitionMath.EvalSlide(1.0, 100)) < 0.001, "滑移终点归零");
+    }
+
+    private static void RunningOrderStableAppendAndReopen()
+    {
+        var order = WindowSyncPolicy.StabilizeRunningOrder(Array.Empty<string>(), new[] { @"C:\A.exe", @"C:\B.exe" });
+        Assert(string.Join("|", order) == @"C:\A.exe|C:\B.exe", "初始顺序应保留");
+
+        // 切窗导致 EnumWindows Z 序翻转，顺序必须纹丝不动
+        order = WindowSyncPolicy.StabilizeRunningOrder(order, new[] { @"c:\b.exe", @"C:\a.exe" });
+        Assert(string.Join("|", order) == @"C:\A.exe|C:\B.exe", "切换前台不得打乱已有运行区顺序（忽略大小写）");
+
+        // 新打开的应用在 EnumWindows 最前出现，也必须稳定追加到最右侧
+        order = WindowSyncPolicy.StabilizeRunningOrder(order, new[] { @"C:\C.exe", @"C:\B.exe", @"C:\A.exe" });
+        Assert(string.Join("|", order) == @"C:\A.exe|C:\B.exe|C:\C.exe", "新打开应用应稳定追加到最右侧");
+
+        // 中间应用关闭后，剩余应用保持原相对顺序；再次打开则追加到末尾
+        order = WindowSyncPolicy.StabilizeRunningOrder(order, new[] { @"C:\C.exe", @"C:\A.exe" });
+        Assert(string.Join("|", order) == @"C:\A.exe|C:\C.exe", "关闭中间应用后剩余顺序稳定");
+        order = WindowSyncPolicy.StabilizeRunningOrder(order, new[] { @"C:\B.exe", @"C:\C.exe", @"C:\A.exe" });
+        Assert(string.Join("|", order) == @"C:\A.exe|C:\C.exe|C:\B.exe", "重新打开的应用应追加到末尾");
     }
 }

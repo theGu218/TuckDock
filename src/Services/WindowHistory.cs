@@ -62,4 +62,26 @@ internal static class WindowSyncPolicy
         if (preview) return HoverSyncAction.Defer;
         return sameLayoutAndUnpinned ? HoverSyncAction.DotsOnly : HoverSyncAction.Defer;
     }
+
+    /// <summary>
+    /// 维护临时运行区图标的稳定开启顺序：已在列表中的应用保持原位不随前台 Z 序来回跳动，
+    /// 已退出的应用被移除，新打开的应用统一追加到最右侧。
+    /// </summary>
+    internal static List<string> StabilizeRunningOrder(IReadOnlyList<string> previousOrder, IReadOnlyList<string> currentKeys)
+    {
+        var present = new HashSet<string>(currentKeys, StringComparer.OrdinalIgnoreCase);
+        var result = new List<string>(currentKeys.Count);
+        var added = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (int i = 0; i < previousOrder.Count; i++)
+        {
+            string key = previousOrder[i];
+            if (present.Contains(key) && added.Add(key)) result.Add(key);
+        }
+        for (int i = 0; i < currentKeys.Count; i++)
+        {
+            string key = currentKeys[i];
+            if (added.Add(key)) result.Add(key);
+        }
+        return result;
+    }
 }

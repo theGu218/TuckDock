@@ -335,7 +335,7 @@ public partial class DockWindow : Window
         ((ScrollViewer)_frame.Child).Margin = new Thickness(0, -headroom, 0, 0);
         _panel.Margin = new Thickness(13, 8 + headroom, 13, 8);
         _panel.Children.Clear();
-        if (!Settings.Running) { _windows.Clear(); _signature = ""; }
+        if (!Settings.Running) { _windows.Clear(); _runningOrder.Clear(); _signature = ""; }
         Extras();
         ArrangeApps();
         foreach (Border tile in _panel.Children) DockPanel.PrepareTile(tile);

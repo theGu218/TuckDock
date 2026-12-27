@@ -155,7 +155,7 @@ public partial class DockWindow
         if (_overflowPins.Count > 0 || _overflowRunning.Count > 0) return false;
         if (_panel.Children.Count == 0) return false;
         var pinned = new HashSet<string>(_items.Where(i => !i.IsGroup).Select(AppPath), StringComparer.OrdinalIgnoreCase);
-        var nextUnpinned = new List<string>();
+        var rawUnpinned = new List<string>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var win in _windows)
         {
@@ -167,8 +167,9 @@ public partial class DockWindow
             }
             if (covered) continue;
             string canonical = win.CanonicalKey;
-            if (seen.Add(canonical)) nextUnpinned.Add(canonical);
+            if (seen.Add(canonical)) rawUnpinned.Add(canonical);
         }
+        var nextUnpinned = WindowSyncPolicy.StabilizeRunningOrder(_runningOrder, rawUnpinned);
         var currentRunning = new List<string>();
         foreach (Border tile in _panel.Children)
         {
@@ -536,6 +537,7 @@ public partial class DockWindow
     private readonly DockItem _more = new();
     private readonly List<DockItem> _overflowPins = new(), _overflowRunning = new();
     private readonly HashSet<string> _runningPaths = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<string> _runningOrder = new();
     private readonly Dictionary<string, long> _lastUsed = new(StringComparer.OrdinalIgnoreCase);
     private long _useSeq;
 
@@ -579,6 +581,7 @@ public partial class DockWindow
     {
         _runningPaths.Clear();
         var running = new List<DockItem>();
+        var rawRunning = new List<string>();
         if (Settings.Running && _windows.Count > 0)
         {
             // 包括暂时不可见的固定项，避免同一应用又出现在运行区。
@@ -594,10 +597,14 @@ public partial class DockWindow
                 }
                 if (coveredByPin) continue;
                 string canonical = win.CanonicalKey;
-                if (seenRunning.Add(canonical))
-                    running.Add(new DockItem { Path = canonical, Name = FilePath.GetFileNameWithoutExtension(canonical) });
+                if (seenRunning.Add(canonical)) rawRunning.Add(canonical);
             }
         }
+        var stableRunning = WindowSyncPolicy.StabilizeRunningOrder(_runningOrder, rawRunning);
+        _runningOrder.Clear();
+        _runningOrder.AddRange(stableRunning);
+        foreach (string canonical in stableRunning)
+            running.Add(new DockItem { Path = canonical, Name = FilePath.GetFileNameWithoutExtension(canonical) });
         var fgWin = ForegroundApp();
         var tools = ToolTiles().ToList();
         double width = MaxWidth - 2 * (_frame.Margin.Left + _frame.BorderThickness.Left + _panel.Margin.Left);
