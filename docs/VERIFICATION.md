@@ -1,5 +1,12 @@
 # 验证记录
 
+## 2026-12-27 · v1.4.1 补丁验证（修复入场槽位未触发父容器重排导致的重叠裁切 + 临时运行区稳定顺序）
+
+- **原子提交 1（`SlotFactor` 父容器重排修复 + 入场并发与隐藏收尾加固）**：`4560ac5` — [CI Run 52066286191](https://github.com/theGu218/TuckDock/actions/runs/52066286191) `success`
+  - **先红后绿**：在旧版 `v1.4.0` 二进制上稳定复现 `FAIL Panel ActualWidth did not grow after Enter! got=356 expected=408`；修复后 `ActualWidth` 精确撑开至 `408 / 460`，末端入场、中间插入、45ms 连开双窗及退场还原的真实横坐标与不透明度全部通过（`PASS REPRO_LAYOUT_ALL_GREEN`）；单测 `142/142`、`probe/preview.ps1` `95/95` PASS。
+- **原子提交 2（临时运行区按首次开启顺序稳定排列）**：`2a9ecbd` — [CI Run 52066552914](https://github.com/theGu218/TuckDock/actions/runs/52066552914) `success`
+  - 单元测试：**`PASSED: 143  FAILED: 0`**（新增 `v1.4.1 RunningOrder_StableAppendAndReopen`）；真实布局坐标探针 `PASS REPRO_LAYOUT_ALL_GREEN`、`probe/preview.ps1` `95/95` PASS。
+
 ## 2026-12-26 · v1.4.0 正式版验证（状态栏首帧实时时间、开始按钮原生唤起、事件驱动秒级响应与 Dock 丝滑过渡动效）
 
 **原子提交链与 GitHub Actions CI（4/4 全绿）**

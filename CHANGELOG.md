@@ -7,6 +7,16 @@
 
 ## [未发布]
 
+## [1.4.1](https://github.com/theGu218/TuckDock/releases/tag/v1.4.1) - 2026-12-27
+
+### 修复
+
+- **修复新打开运行图标与相邻图标重叠挤压、最右图标被裁掉一半的问题**：将 `DockPanel.SlotFactor` 附加属性元数据由 `AffectsMeasure | AffectsArrange` 修正为 `AffectsParentMeasure | AffectsParentArrange`，确保入场/退场过程中槽位变化实时触发父容器重新测量排版并撑开窗口宽度；同时在过渡收尾与主栏隐藏时强制失效重排并清理半截状态，防止连续快开多窗时 `TrackSlide` 覆盖正在进行中的入场动画导致半透明或占位异常。
+
+### 优化
+
+- **临时运行区图标按首次开启顺序稳定排列**：已有运行中应用不再因切换窗口前台（Z 序变化）而在栏内来回跳位，新打开的未固定应用统一稳定追加到运行区最右侧。
+
 ## [1.4.0](https://github.com/theGu218/TuckDock/releases/tag/v1.4.0) - 2026-12-26
 
 ### 新增

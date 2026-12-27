@@ -1,7 +1,7 @@
 # TuckDock 项目交接文档
 
-> **交接日期**：2026-12-26  
-> **当前正式版**：**`v1.4.0`**（原子功能提交 `f7500ab`、`6fa42c4`、`de8c2ed`、`c6d1b82`，Tag `v1.4.0`，全线 CI 绿灯）  
+> **交接日期**：2026-12-27  
+> **当前正式版**：**`v1.4.1`**（原子功能提交 `4560ac5`、`2a9ecbd`，Tag `v1.4.1`，全线 CI 绿灯）  
 > **技术栈**：C# 12 / WPF / `.NET Framework 4.8`（零第三方运行时依赖，AnyCPU / `Prefer32Bit=false`）  
 > **仓库目录**：`D:\deepseek_harness\desktop\tuckdock`（分支 `main`，远端 [theGu218/TuckDock](https://github.com/theGu218/TuckDock)）
 
@@ -22,7 +22,7 @@
 
 ---
 
-## 二、版本演进与当前全部核心能力（`v1.0.0` → `v1.4.0`）
+## 二、版本演进与当前全部核心能力（`v1.0.0` → `v1.4.1`）
 
 | 版本 | 核心交付内容 | 关键提交 |
 | --- | --- | --- |
@@ -35,6 +35,7 @@
 | **`v1.3.0`** | 单窗口实时缩略图 + 悬停卡片无焦点全屏 DWM 实时预览浮层；状态栏分区域 Windows 风格右键菜单 + 齿轮改 Windows 设置并去齿轮红点；商店/MSIX 应用原生 AUMID 与同目录父子进程归并（根治 Steam/Steam++ 双图标）+ 激活兜底与管理员提权提示；可选「覆盖窗口时显示胶囊底板」开关（默认关闭，过滤 `WS_EX_TRANSPARENT` 穿透边框）；主栏应用图标右键关闭单/全部窗口 | `f1c99da` → `32077f7` |
 | **`v1.3.1`** | 应用中心搜索自动隐藏同名失效灰条目、失效项降权并提供一键「清理失效项」；桌面拖入已固定图标支持跨分组智能移位，同位置或无效项取消静默 `Beep` 报错音并弹出清晰原因气泡提示（严格一功能一原子提交） | `fe7d3be`、`1037191` |
 | **`v1.4.0`** | 状态栏呼出首帧前实时刷新时间与状态（常显 1 秒校对）；开始按钮改走任务栏原生 `SC_TASKLIST` 绕开管理员前台 UIPI 与游戏禁 Win 键并延后系统浮层至鼠标路由收尾；顶层窗口事件钩子实现 ~90ms 秒级响应（策略 1 悬停刷新与固定项原地更新）；Dock 局部增量更新与图标入退场/重排/小白点平滑过渡动效（方案 A）；由 GitHub Actions 自动打包发布 | `f7500ab`、`6fa42c4`、`de8c2ed`、`c6d1b82` |
+| **`v1.4.1`** | 修复 `DockPanel.SlotFactor` 未带 `AffectsParentMeasure/Arrange` 导致新开图标重叠挤压与右缘裁切的问题，加固入场并发防打断与隐藏收尾；临时运行区改为按首次开启顺序稳定排列、新开应用追加最右 | `4560ac5`、`2a9ecbd` |
 
 ---
 
@@ -70,11 +71,11 @@
 ## 五、常用本地构建、测试与发版命令
 
 ```powershell
-# 1) 隔离 Medium 完整性目录编译 + 142 项单元测试
+# 1) 隔离 Medium 完整性目录编译 + 143 项单元测试
 $tmp = Join-Path $env:TEMP 'TuckDock-dev-check'
 $env:TUCKDOCK_OUTPUT = $tmp
 powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
-powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\run-tests.ps1   # 当前基准：PASSED: 142  FAILED: 0
+powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\run-tests.ps1   # 当前基准：PASSED: 143  FAILED: 0
 
 # 2) 核心窗口 UI 探针（不碰用户真实桌面与配置）
 $exe = Join-Path $tmp 'TuckDock.exe'
