@@ -39,49 +39,37 @@ internal sealed class AppCenterWindow : Window
         FontSize = 14,
         MaxLength = 120,
     };
-    private readonly TextBlock _empty = Label("", 14);
-    private readonly TextBlock _section = Label("", 14);
-    private readonly TextBlock _help = Label("", 12);
-    private readonly Button _back;
-    private readonly Button _tabMine;
-    private readonly Button _tabAll;
-    private readonly Button _addBtn;
+    private readonly TextBlock _empty = Text("", 14, fg: Muted);
+    private readonly TextBlock _section = Text("", 14, bold: true);
+    private readonly TextBlock _help = Text("", 12, fg: Muted);
+    private readonly Button _back, _tabMine, _tabAll, _addBtn, _viewCardsBtn, _viewListBtn, _auxToggle;
     private readonly Border _viewSwitch;
-    private readonly Button _viewCardsBtn;
-    private readonly Button _viewListBtn;
-    private readonly Button _auxToggle;
 
-    private bool _showingAll;
-    private bool _allListView;
-    private bool _showAux;
+    private bool _showingAll, _allListView, _showAux, _sourceLoaded, _sourceLoading, _menu, _dialog;
     private string? _activeCategoryKey;
-
-    private bool _sourceLoaded;
-    private bool _sourceLoading;
     private List<ScanEntry> _sourceEntries = new();
     /// <summary>可选全局默认扫描注入，供测试探针构造无隐私的确定性示例源；正式运行为 null。</summary>
     internal static Func<List<ScanEntry>>? DefaultSourceLoader { get; set; }
     /// <summary>可选单实例扫描注入。</summary>
     internal Func<List<ScanEntry>>? SourceLoader { get; set; }
 
-    private bool _menu, _dialog;
     private DockItem? _drag;
     private OutsideClickMonitor? _monitor;
     private static readonly SemaphoreSlim IconSlots = new(4);
     private int _generation;
 
-    private static readonly Brush Ink = new SolidColorBrush(Color.FromRgb(30, 48, 75));
-    private static readonly Brush Muted = new SolidColorBrush(Color.FromRgb(100, 116, 139));
-    private static readonly Brush Blue = new SolidColorBrush(Color.FromRgb(30, 103, 210));
-    private static readonly Brush Pale = new SolidColorBrush(Color.FromRgb(230, 240, 253));
-    private static readonly Brush PaleHover = new SolidColorBrush(Color.FromRgb(215, 231, 252));
-    private static readonly Brush TrackBg = new SolidColorBrush(Color.FromRgb(229, 238, 249));
-    private static readonly Brush CardBg = Brushes.White;
-    private static readonly Brush CardHover = new SolidColorBrush(Color.FromRgb(237, 244, 255));
-    private static readonly Brush CardLine = new SolidColorBrush(Color.FromRgb(216, 228, 245));
-    private static readonly Brush CardLineHover = new SolidColorBrush(Color.FromRgb(158, 192, 242));
-    private static readonly Brush FolderBoxBg = new SolidColorBrush(Color.FromRgb(234, 242, 253));
-    private static readonly Brush FolderBoxLine = new SolidColorBrush(Color.FromRgb(206, 223, 247));
+    private static readonly Brush Ink = SettingsTheme.Ink;
+    private static readonly Brush Muted = SettingsTheme.Muted;
+    private static readonly Brush Blue = SettingsTheme.Accent;
+    private static readonly Brush Pale = SettingsTheme.AccentPale;
+    private static readonly Brush PaleHover = SettingsTheme.AccentHover;
+    private static readonly Brush CardBg = SettingsTheme.CardBg;
+    private static readonly Brush TrackBg = SettingsTheme.Brush(229, 238, 249);
+    private static readonly Brush CardHover = SettingsTheme.Brush(237, 244, 255);
+    private static readonly Brush CardLine = SettingsTheme.Brush(216, 228, 245);
+    private static readonly Brush CardLineHover = SettingsTheme.Brush(158, 192, 242);
+    private static readonly Brush FolderBoxBg = SettingsTheme.Brush(234, 242, 253);
+    private static readonly Brush FolderBoxLine = SettingsTheme.Brush(206, 223, 247);
 
     internal AppCenterWindow(DockWindow dock, Func<List<ScanEntry>>? sourceLoader = null)
     {
@@ -104,78 +92,45 @@ internal sealed class AppCenterWindow : Window
         Content = new Border
         {
             CornerRadius = new CornerRadius(24),
-            Background = new SolidColorBrush(Color.FromRgb(245, 248, 253)),
+            Background = SettingsTheme.Brush(245, 248, 253),
             BorderBrush = Brushes.White,
             BorderThickness = new Thickness(1),
             Padding = new Thickness(20, 16, 20, 12),
             Child = layout,
         };
+        void Row(UIElement child, Dock side = Dock.Top) { System.Windows.Controls.DockPanel.SetDock(child, side); layout.Children.Add(child); }
 
-        void Row(UIElement child, Dock side = Dock.Top)
-        {
-            System.Windows.Controls.DockPanel.SetDock(child, side);
-            layout.Children.Add(child);
-        }
-
-        // 顶部栏：左侧「我的应用 / 全部应用」分段切换，右侧仅保留精简动作与关闭。
+        // 顶部栏：左侧「我的应用 / 全部应用」分段切换，右侧精简动作与关闭。
         var head = new System.Windows.Controls.DockPanel { Margin = new Thickness(0, 0, 0, 12) };
-        var rightActions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-
         _addBtn = PillButton(L("＋ 添加", "+ Add"), Pale, PaleHover, Blue, OpenAddMenu);
-        rightActions.Children.Add(_addBtn);
-
-        _viewCardsBtn = SegmentButton(L("分类", "Categories"), () => SetAllView(listView: false));
-        _viewListBtn = SegmentButton(L("列表", "List"), () => SetAllView(listView: true));
-        var viewStack = new StackPanel { Orientation = Orientation.Horizontal };
-        viewStack.Children.Add(_viewCardsBtn);
-        viewStack.Children.Add(_viewListBtn);
-        _viewSwitch = new Border
-        {
-            Background = TrackBg,
-            CornerRadius = new CornerRadius(10),
-            Padding = new Thickness(3),
-            Margin = new Thickness(0, 0, 6, 0),
-            Visibility = Visibility.Collapsed,
-            Child = viewStack,
-        };
-        rightActions.Children.Add(_viewSwitch);
+        _viewCardsBtn = SegmentButton(L("分类", "Categories"), () => SetAllView(false));
+        _viewListBtn = SegmentButton(L("列表", "List"), () => SetAllView(true));
+        _viewSwitch = SegmentGroup(10, new Thickness(0, 0, 6, 0), _viewCardsBtn, _viewListBtn);
+        _viewSwitch.Visibility = Visibility.Collapsed;
 
         var close = PillButton("×", Pale, PaleHover, Blue, Close, width: 32);
         close.FontSize = 17;
         close.Padding = new Thickness(0, 0, 0, 2);
         close.Margin = new Thickness(6, 0, 0, 0);
         close.ToolTip = L("关闭", "Close");
-        rightActions.Children.Add(close);
 
+        var rightActions = SettingsTheme.HStack(_addBtn, _viewSwitch, close);
         System.Windows.Controls.DockPanel.SetDock(rightActions, Dock.Right);
         head.Children.Add(rightActions);
 
-        _tabMine = SegmentButton(L("我的应用", "My Apps"), () => SwitchTab(all: false), padX: 14, fontSize: 13.5);
-        _tabAll = SegmentButton(L("全部应用", "All Apps"), () => SwitchTab(all: true), padX: 14, fontSize: 13.5);
-        var tabs = new StackPanel { Orientation = Orientation.Horizontal };
-        tabs.Children.Add(_tabMine);
-        tabs.Children.Add(_tabAll);
-        head.Children.Add(new Border
-        {
-            Background = TrackBg,
-            CornerRadius = new CornerRadius(12),
-            Padding = new Thickness(3),
-            HorizontalAlignment = HorizontalAlignment.Left,
-            Child = tabs,
-        });
+        _tabMine = SegmentButton(L("我的应用", "My Apps"), () => SwitchTab(false), padX: 14, fontSize: 13.5);
+        _tabAll = SegmentButton(L("全部应用", "All Apps"), () => SwitchTab(true), padX: 14, fontSize: 13.5);
+        var tabBar = SegmentGroup(12, default, _tabMine, _tabAll);
+        tabBar.HorizontalAlignment = HorizontalAlignment.Left;
+        head.Children.Add(tabBar);
         Row(head);
 
         // 全局统一搜索栏
-        var search = new Grid();
-        var hint = Label(L("搜索我的应用与全部应用", "Search my apps & all apps"), 13.5);
-        hint.Foreground = Muted;
+        var hint = Text(L("搜索我的应用与全部应用", "Search my apps & all apps"), 13.5, fg: Muted);
         hint.Margin = new Thickness(36, 0, 0, 0);
         hint.IsHitTestVisible = false;
-        var lens = DockWindow.Glyph("\uE721", 15);
-        lens.Effect = null;
-        lens.Foreground = Blue;
+        var lens = SettingsTheme.IconGlyph("\uE721", 15, Blue, new Thickness(12, 0, 0, 0));
         lens.HorizontalAlignment = HorizontalAlignment.Left;
-        lens.Margin = new Thickness(12, 0, 0, 0);
         _query.Margin = new Thickness(34, 0, 36, 0);
         _query.Foreground = Ink;
         var clear = PillButton("×", Brushes.Transparent, Pale, Muted, () => { _query.Clear(); _query.Focus(); }, width: 28, height: 28);
@@ -183,31 +138,25 @@ internal sealed class AppCenterWindow : Window
         clear.HorizontalAlignment = HorizontalAlignment.Right;
         clear.Margin = new Thickness(0, 0, 6, 0);
         clear.Visibility = Visibility.Collapsed;
-        search.Children.Add(lens);
-        search.Children.Add(_query);
-        search.Children.Add(hint);
-        search.Children.Add(clear);
         Row(new Border
         {
-            Child = search,
+            Child = new Grid { Children = { lens, _query, hint, clear } },
             Height = 40,
             Background = Brushes.White,
             CornerRadius = new CornerRadius(12),
             BorderThickness = new Thickness(1),
-            BorderBrush = new SolidColorBrush(Color.FromRgb(206, 219, 239)),
+            BorderBrush = SettingsTheme.Brush(206, 219, 239),
         });
 
         // 子导航行：返回键 + 区域标题与计数
-        var pathRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(2, 10, 0, 6) };
         _back = PillButton("‹", Pale, PaleHover, Blue, Back, width: 28, height: 26);
         _back.FontSize = 16;
         _back.Padding = new Thickness(0, 0, 0, 2);
         _back.Margin = new Thickness(0, 0, 8, 0);
         _back.ToolTip = L("返回上一级", "Back");
-        pathRow.Children.Add(_back);
-        _section.FontWeight = FontWeights.SemiBold;
         _section.MaxWidth = Width - 90;
-        pathRow.Children.Add(_section);
+        var pathRow = SettingsTheme.HStack(_back, _section);
+        pathRow.Margin = new Thickness(2, 10, 0, 6);
         Row(pathRow);
 
         // 底部轻提示栏 + 低调辅助项开关
@@ -218,19 +167,14 @@ internal sealed class AppCenterWindow : Window
         _auxToggle.Visibility = Visibility.Collapsed;
         System.Windows.Controls.DockPanel.SetDock(_auxToggle, Dock.Right);
         footer.Children.Add(_auxToggle);
-        _help.Foreground = Muted;
         footer.Children.Add(_help);
         Row(footer, Dock.Bottom);
 
-        // 中间滚轮滚动内容区（复用设置主题纤细圆角滚动条，融入浅蓝卡片视觉）
+        // 中间滚轮滚动内容区（复用设置主题纤细圆角滚动条）
         _scroll.Resources.Add(typeof(ScrollBar), SettingsTheme.SlimScrollBarStyle);
         _empty.HorizontalAlignment = HorizontalAlignment.Center;
         _empty.VerticalAlignment = VerticalAlignment.Center;
-        _empty.Foreground = Muted;
-        var centerHost = new Grid();
-        centerHost.Children.Add(_scroll);
-        centerHost.Children.Add(_empty);
-        layout.Children.Add(centerHost);
+        layout.Children.Add(new Grid { Children = { _scroll, _empty } });
 
         _query.TextChanged += (_, _) =>
         {
@@ -242,12 +186,10 @@ internal sealed class AppCenterWindow : Window
             Refresh();
         };
 
-        // 滚轮顺滑上下滚动（任何区域均可滚轮浏览）
         PreviewMouseWheel += (_, e) =>
         {
             if (_scroll.ScrollableHeight <= 0) return;
-            double next = _scroll.VerticalOffset - e.Delta * 0.65;
-            _scroll.ScrollToVerticalOffset(Math.Max(0, Math.Min(_scroll.ScrollableHeight, next)));
+            _scroll.ScrollToVerticalOffset(Math.Max(0, Math.Min(_scroll.ScrollableHeight, _scroll.VerticalOffset - e.Delta * 0.65)));
             e.Handled = true;
         };
 
@@ -269,32 +211,30 @@ internal sealed class AppCenterWindow : Window
             Dismiss);
         Closed += (_, _) => { _generation++; _monitor?.Dispose(); };
         Deactivated += (_, _) => { if (_monitor?.Registered != true) Dismiss(); };
-        Loaded += (_, _) =>
-        {
-            _query.Focus();
-            // 后台静默预扫本机开始菜单，切「全部应用」或全局搜索时立刻就绪。
-            _ = EnsureSourceLoadedAsync();
-        };
+        Loaded += (_, _) => { _query.Focus(); _ = EnsureSourceLoadedAsync(); };
 
         UpdateHeaderStyle();
         Refresh();
     }
 
-    private static TextBlock Label(string text, double size, bool bold = false) => new()
+    private static TextBlock Text(string text, double size, bool bold = false, Brush? fg = null) =>
+        SettingsTheme.Label(text, size, fg ?? Ink, bold: bold, ellipsis: true);
+
+    private static Border SegmentGroup(double radius, Thickness margin, params Button[] buttons) => new()
     {
-        Text = text,
-        FontSize = size,
-        Foreground = Ink,
-        VerticalAlignment = VerticalAlignment.Center,
-        FontWeight = bold ? FontWeights.SemiBold : FontWeights.Normal,
-        TextTrimming = TextTrimming.CharacterEllipsis,
+        Background = TrackBg,
+        CornerRadius = new CornerRadius(radius),
+        Padding = new Thickness(3),
+        Margin = margin,
+        Child = SettingsTheme.HStack(buttons),
     };
+
+    private static bool IsSystemPath(string path) =>
+        path is "shell:RecycleBinFolder" or "shell:MyComputerFolder" or "shell:Downloads" or "ms-settings:" or "ms-screenclip:";
 
     private static ControlTemplate RoundButtonTemplate(double radius, Brush hoverBg)
     {
-        var template = new ControlTemplate(typeof(Button));
-        var bd = new FrameworkElementFactory(typeof(Border));
-        bd.Name = "bd";
+        var bd = new FrameworkElementFactory(typeof(Border)) { Name = "bd" };
         bd.SetValue(Border.CornerRadiusProperty, new CornerRadius(radius));
         bd.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(BackgroundProperty));
         bd.SetValue(Border.BorderBrushProperty, new TemplateBindingExtension(BorderBrushProperty));
@@ -304,8 +244,7 @@ internal sealed class AppCenterWindow : Window
         cp.SetValue(HorizontalAlignmentProperty, HorizontalAlignment.Center);
         cp.SetValue(VerticalAlignmentProperty, VerticalAlignment.Center);
         bd.AppendChild(cp);
-        template.VisualTree = bd;
-
+        var template = new ControlTemplate(typeof(Button)) { VisualTree = bd };
         var over = new Trigger { Property = IsMouseOverProperty, Value = true };
         over.Setters.Add(new Setter(Border.BackgroundProperty, hoverBg, "bd"));
         template.Triggers.Add(over);
@@ -333,23 +272,14 @@ internal sealed class AppCenterWindow : Window
 
     private static Button SegmentButton(string text, Action click, double padX = 11, double fontSize = 12)
     {
-        var btn = new Button
-        {
-            Content = text,
-            Foreground = Muted,
-            Background = Brushes.Transparent,
-            BorderThickness = new Thickness(0),
-            Height = 28,
-            Cursor = Cursors.Hand,
-            Padding = new Thickness(padX, 0, padX, 0),
-            FontSize = fontSize,
-            Template = RoundButtonTemplate(9, PaleHover),
-        };
-        btn.Click += (_, _) => click();
+        var btn = PillButton(text, Brushes.Transparent, PaleHover, Muted, click, height: 28);
+        btn.Padding = new Thickness(padX, 0, padX, 0);
+        btn.FontSize = fontSize;
+        btn.Template = RoundButtonTemplate(9, PaleHover);
         return btn;
     }
 
-    private void StyleSegment(Button btn, bool active)
+    private static void StyleSegment(Button btn, bool active)
     {
         btn.Background = active ? Brushes.White : Brushes.Transparent;
         btn.Foreground = active ? Blue : Muted;
@@ -363,7 +293,6 @@ internal sealed class AppCenterWindow : Window
         StyleSegment(_tabAll, _showingAll);
         StyleSegment(_viewCardsBtn, !_allListView);
         StyleSegment(_viewListBtn, _allListView);
-
         bool searching = !string.IsNullOrWhiteSpace(_query.Text);
         _addBtn.Visibility = !_showingAll && !searching ? Visibility.Visible : Visibility.Collapsed;
         _viewSwitch.Visibility = _showingAll && !searching && _activeCategoryKey == null ? Visibility.Visible : Visibility.Collapsed;
@@ -376,8 +305,7 @@ internal sealed class AppCenterWindow : Window
         _activeCategoryKey = null;
         _scroll.ScrollToTop();
         UpdateHeaderStyle();
-        if (_showingAll && !_sourceLoaded && !_sourceLoading)
-            _ = EnsureSourceLoadedAsync();
+        if (_showingAll && !_sourceLoaded && !_sourceLoading) _ = EnsureSourceLoadedAsync();
         Refresh();
     }
 
@@ -390,11 +318,15 @@ internal sealed class AppCenterWindow : Window
         Refresh();
     }
 
-    private void ToggleAux()
+    private void ToggleAux() { _showAux = !_showAux; _scroll.ScrollToTop(); Refresh(); }
+
+    private void ShowContextMenu(ContextMenu menu, UIElement target, PlacementMode placement)
     {
-        _showAux = !_showAux;
-        _scroll.ScrollToTop();
-        Refresh();
+        _menu = true;
+        menu.PlacementTarget = target;
+        menu.Placement = placement;
+        menu.Closed += (_, _) => _menu = false;
+        menu.IsOpen = true;
     }
 
     private void OpenAddMenu()
@@ -416,17 +348,12 @@ internal sealed class AppCenterWindow : Window
                 L($"清理失效项（{missingCount}）", $"Clean up missing items ({missingCount})"),
                 () => _dock.ChangeCatalog(() => AppCatalog.RemoveMissing(_dock.Catalog)));
         }
-        _menu = true;
-        menu.PlacementTarget = _addBtn;
-        menu.Placement = PlacementMode.Bottom;
-        menu.Closed += (_, _) => _menu = false;
-        menu.IsOpen = true;
+        ShowContextMenu(menu, _addBtn, PlacementMode.Bottom);
     }
 
     internal async Task EnsureSourceLoadedAsync(bool force = false)
     {
-        if (_sourceLoading) return;
-        if (_sourceLoaded && !force) return;
+        if (_sourceLoading || (_sourceLoaded && !force)) return;
         _sourceLoading = true;
         try
         {
@@ -449,8 +376,7 @@ internal sealed class AppCenterWindow : Window
                 _sourceEntries = scanned;
                 _sourceLoaded = true;
                 _sourceLoading = false;
-                if (IsVisible && (_showingAll || !string.IsNullOrWhiteSpace(_query.Text)))
-                    Refresh();
+                if (IsVisible && (_showingAll || !string.IsNullOrWhiteSpace(_query.Text))) Refresh();
             });
         }
         catch (Exception ex)
@@ -460,31 +386,16 @@ internal sealed class AppCenterWindow : Window
         }
     }
 
-    private void Dismiss()
-    {
-        if (!_menu && !_dialog && !_dock.Editing && IsVisible) Close();
-    }
+    private void Dismiss() { if (!_menu && !_dialog && !_dock.Editing && IsVisible) Close(); }
 
-    private void Dialog(Action action)
-    {
-        _dialog = true;
-        try { action(); }
-        finally { _dialog = false; }
-    }
+    private void Dialog(Action action) { _dialog = true; try { action(); } finally { _dialog = false; } }
 
     private void Back()
     {
         if (_query.Text.Length > 0) { _query.Clear(); return; }
         if (_showingAll)
         {
-            if (_activeCategoryKey != null)
-            {
-                _activeCategoryKey = null;
-                _scroll.ScrollToTop();
-                UpdateHeaderStyle();
-                Refresh();
-                return;
-            }
+            if (_activeCategoryKey != null) { _activeCategoryKey = null; _scroll.ScrollToTop(); UpdateHeaderStyle(); Refresh(); return; }
             Close();
             return;
         }
@@ -496,91 +407,80 @@ internal sealed class AppCenterWindow : Window
 
     private void Open(DockItem item, bool fromSource)
     {
-        if (!fromSource && item.IsGroup)
-        {
-            _trail.Add(item);
-            _scroll.ScrollToTop();
-            Refresh();
-            return;
-        }
+        if (!fromSource && item.IsGroup) { _trail.Add(item); _scroll.ScrollToTop(); Refresh(); return; }
         _dock.LaunchFromCatalog(item);
     }
 
     internal void Refresh()
     {
-        _generation++;
-        int generation = _generation;
+        int generation = ++_generation;
         if (_trail.Count > 0 && !_dock.Catalog.Contains(_trail[0])) _trail.Clear();
         UpdateHeaderStyle();
+        if (!string.IsNullOrWhiteSpace(_query.Text)) RenderSearch(generation);
+        else if (_showingAll) RenderAllApps(generation);
+        else RenderMyApps(generation);
+    }
 
-        bool searching = !string.IsNullOrWhiteSpace(_query.Text);
-        if (searching)
-        {
-            RenderSearch(generation);
-            return;
-        }
-
-        if (_showingAll)
-        {
-            RenderAllApps(generation);
-        }
-        else
-        {
-            RenderMyApps(generation);
-        }
+    private void ShowGrid(bool showBack, string sectionTitle, string helpText, bool showAux,
+        IReadOnlyList<DockItem> items, bool allowReorder, Func<DockItem, bool> fromSource, string emptyText, int generation)
+    {
+        _back.Visibility = showBack ? Visibility.Visible : Visibility.Collapsed;
+        _section.Text = sectionTitle;
+        _help.Text = helpText;
+        UpdateAuxToggle(showAux);
+        _scroll.Content = _grid;
+        _grid.Children.Clear();
+        foreach (var item in items)
+            _grid.Children.Add(AppTile(item, allowReorder, fromSource(item), generation));
+        _empty.Text = emptyText;
+        _empty.Visibility = items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void RenderSearch(int generation)
     {
         foreach (var leaf in DockTree.Leaves(_dock.Catalog)) leaf.RefreshAvailability();
         var results = AppCatalog.SearchCombined(_dock.Catalog, _sourceEntries, _query.Text, _showAux);
-        _back.Visibility = Visibility.Visible;
-        _section.Text = L($"搜索结果   {results.Count}", $"Results   {results.Count}");
-        _help.Text = L("按 Enter 打开第一项  ·  拖动固定到主栏", "Press Enter to open first  ·  Drag to pin to Dock");
-        UpdateAuxToggle(visible: true);
-
-        _scroll.Content = _grid;
-        _grid.Children.Clear();
-        foreach (var item in results)
-        {
-            bool inMine = AppCatalog.ContainsPath(_dock.Catalog, item.Path);
-            _grid.Children.Add(AppTile(item, allowReorder: false, fromSource: !inMine, generation: generation));
-        }
-
-        _empty.Text = _sourceLoading && results.Count == 0
-            ? L("正在搜索本机应用…", "Searching installed apps…")
-            : L("未找到匹配的应用", "No matching apps");
-        _empty.Visibility = results.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        ShowGrid(
+            showBack: true,
+            sectionTitle: L($"搜索结果   {results.Count}", $"Results   {results.Count}"),
+            helpText: L("按 Enter 打开第一项  ·  拖动固定到主栏", "Press Enter to open first  ·  Drag to pin to Dock"),
+            showAux: true,
+            items: results,
+            allowReorder: false,
+            fromSource: item => !AppCatalog.ContainsPath(_dock.Catalog, item.Path),
+            emptyText: _sourceLoading && results.Count == 0
+                ? L("正在搜索本机应用…", "Searching installed apps…")
+                : L("未找到匹配的应用", "No matching apps"),
+            generation: generation);
     }
 
     private void RenderMyApps(int generation)
     {
         var list = CurrentMine;
-        _back.Visibility = _trail.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         string title = _trail.LastOrDefault()?.Name ?? L("我的应用", "My Apps");
-        _section.Text = $"{title}   {list.Count}";
-        _help.Text = L("拖动排序、分组或固定到主栏  ·  右键管理", "Drag to sort, group or pin  ·  Right-click to manage");
-        UpdateAuxToggle(visible: false);
-
-        _scroll.Content = _grid;
-        _grid.Children.Clear();
-        foreach (var item in list)
-            _grid.Children.Add(AppTile(item, allowReorder: true, fromSource: false, generation: generation));
-
-        _empty.Text = _trail.Count > 0
-            ? L("此文件夹暂无应用", "This folder is empty")
-            : L("这里放你固定或收藏的应用，也可去「全部应用」浏览", "Pinned and saved apps appear here, or browse All Apps");
-        _empty.Visibility = list.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        ShowGrid(
+            showBack: _trail.Count > 0,
+            sectionTitle: $"{title}   {list.Count}",
+            helpText: L("拖动排序、分组或固定到主栏  ·  右键管理", "Drag to sort, group or pin  ·  Right-click to manage"),
+            showAux: false,
+            items: list,
+            allowReorder: true,
+            fromSource: _ => false,
+            emptyText: _trail.Count > 0
+                ? L("此文件夹暂无应用", "This folder is empty")
+                : L("这里放你固定或收藏的应用，也可去「全部应用」浏览", "Pinned and saved apps appear here, or browse All Apps"),
+            generation: generation);
     }
 
     private void RenderAllApps(int generation)
     {
-        _help.Text = L("点击启动或拖到主栏固定  ·  右键加入我的应用", "Click to open or drag to Dock  ·  Right-click to save");
+        string allHelp = L("点击启动或拖到主栏固定  ·  右键加入我的应用", "Click to open or drag to Dock  ·  Right-click to save");
         if (!_sourceLoaded)
         {
             _back.Visibility = Visibility.Collapsed;
             _section.Text = L("全部应用", "All Apps");
-            UpdateAuxToggle(visible: false);
+            _help.Text = allHelp;
+            UpdateAuxToggle(false);
             _scroll.Content = _cards;
             _cards.Children.Clear();
             _empty.Text = L("正在读取本机应用…", "Loading installed apps…");
@@ -589,19 +489,11 @@ internal sealed class AppCenterWindow : Window
         }
 
         var visibleEntries = _sourceEntries.Where(e => _showAux || !e.IsAuxiliary).ToList();
-        UpdateAuxToggle(visible: true);
-
         if (_allListView)
         {
-            _back.Visibility = Visibility.Collapsed;
-            _section.Text = L($"全部应用   {visibleEntries.Count}", $"All Apps   {visibleEntries.Count}");
-            _scroll.Content = _grid;
-            _grid.Children.Clear();
-            foreach (var entry in visibleEntries)
-                _grid.Children.Add(AppTile(entry.ToItem(), allowReorder: false, fromSource: true, generation: generation));
-
-            _empty.Text = L("未发现可用应用", "No apps found");
-            _empty.Visibility = visibleEntries.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            ShowGrid(false, L($"全部应用   {visibleEntries.Count}", $"All Apps   {visibleEntries.Count}"),
+                allHelp, true, visibleEntries.Select(e => e.ToItem()).ToList(), false, _ => true,
+                L("未发现可用应用", "No apps found"), generation);
             return;
         }
 
@@ -611,13 +503,9 @@ internal sealed class AppCenterWindow : Window
             var group = groups.FirstOrDefault(g => string.Equals(g.Key, _activeCategoryKey, StringComparison.OrdinalIgnoreCase));
             if (group != null)
             {
-                _back.Visibility = Visibility.Visible;
-                _section.Text = $"{group.Title}   {group.Entries.Count}";
-                _scroll.Content = _grid;
-                _grid.Children.Clear();
-                foreach (var entry in group.Entries)
-                    _grid.Children.Add(AppTile(entry.ToItem(), allowReorder: false, fromSource: true, generation: generation));
-                _empty.Visibility = group.Entries.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+                ShowGrid(true, $"{group.Title}   {group.Entries.Count}", allHelp, true,
+                    group.Entries.Select(e => e.ToItem()).ToList(), false, _ => true,
+                    L("未发现可用应用", "No apps found"), generation);
                 return;
             }
             _activeCategoryKey = null;
@@ -627,28 +515,19 @@ internal sealed class AppCenterWindow : Window
         _back.Visibility = Visibility.Collapsed;
         _section.Text = L($"应用分类   {groups.Count} 类 · {visibleEntries.Count} 个应用",
                           $"Categories   {groups.Count} groups · {visibleEntries.Count} apps");
+        _help.Text = allHelp;
+        UpdateAuxToggle(true);
         _scroll.Content = _cards;
         _cards.Children.Clear();
-        foreach (var group in groups)
-            _cards.Children.Add(CategoryCard(group, generation));
-
+        foreach (var group in groups) _cards.Children.Add(CategoryCard(group, generation));
         _empty.Text = L("未发现可用应用", "No apps found");
         _empty.Visibility = groups.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void UpdateAuxToggle(bool visible)
     {
-        if (!visible)
-        {
-            _auxToggle.Visibility = Visibility.Collapsed;
-            return;
-        }
         int auxCount = _sourceEntries.Count(e => e.IsAuxiliary);
-        if (auxCount == 0 && !_showAux)
-        {
-            _auxToggle.Visibility = Visibility.Collapsed;
-            return;
-        }
+        if (!visible || (auxCount == 0 && !_showAux)) { _auxToggle.Visibility = Visibility.Collapsed; return; }
         _auxToggle.Visibility = Visibility.Visible;
         _auxToggle.Content = _showAux
             ? L($"隐藏辅助项 ({auxCount})", $"Hide auxiliary ({auxCount})")
@@ -661,50 +540,29 @@ internal sealed class AppCenterWindow : Window
         var previewGrid = new UniformGrid { Rows = 2, Columns = 2, Width = 72, Height = 72 };
         foreach (var entry in group.Entries.Take(4))
         {
-            var slot = new Grid { Width = 32, Height = 32, Margin = new Thickness(2) };
-            slot.Children.Add(SmallPlaceholder(15));
+            var slot = new Grid { Width = 32, Height = 32, Margin = new Thickness(2), Children = { SmallPlaceholder(15) } };
             previewGrid.Children.Add(slot);
             _ = LoadIcon(slot, null, entry.Path, generation, margin: 1);
         }
 
         var previewBox = new Border
         {
-            Width = 84,
-            Height = 84,
-            CornerRadius = new CornerRadius(14),
-            Background = FolderBoxBg,
-            BorderBrush = FolderBoxLine,
-            BorderThickness = new Thickness(1),
-            HorizontalAlignment = HorizontalAlignment.Center,
-            Child = previewGrid,
+            Width = 84, Height = 84, CornerRadius = new CornerRadius(14),
+            Background = FolderBoxBg, BorderBrush = FolderBoxLine, BorderThickness = new Thickness(1),
+            HorizontalAlignment = HorizontalAlignment.Center, Child = previewGrid,
         };
-
-        var title = Label(group.Title, 13.5, bold: true);
+        var title = Text(group.Title, 13.5, bold: true);
         title.HorizontalAlignment = HorizontalAlignment.Center;
         title.Margin = new Thickness(0, 8, 0, 2);
-
-        var count = Label(L($"{group.Entries.Count} 个应用", $"{group.Entries.Count} apps"), 11.5);
-        count.Foreground = Muted;
+        var count = Text(L($"{group.Entries.Count} 个应用", $"{group.Entries.Count} apps"), 11.5, fg: Muted);
         count.HorizontalAlignment = HorizontalAlignment.Center;
-
-        var body = new StackPanel
-        {
-            VerticalAlignment = VerticalAlignment.Center,
-            Children = { previewBox, title, count },
-        };
 
         var card = new Border
         {
-            Child = body,
-            Tag = group,
-            Height = 152,
-            Margin = new Thickness(5),
-            Padding = new Thickness(10, 10, 10, 8),
-            CornerRadius = new CornerRadius(16),
-            Background = CardBg,
-            BorderBrush = CardLine,
-            BorderThickness = new Thickness(1),
-            Cursor = Cursors.Hand,
+            Child = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { previewBox, title, count } },
+            Tag = group, Height = 152, Margin = new Thickness(5), Padding = new Thickness(10, 10, 10, 8),
+            CornerRadius = new CornerRadius(16), Background = CardBg, BorderBrush = CardLine,
+            BorderThickness = new Thickness(1), Cursor = Cursors.Hand,
         };
         System.Windows.Automation.AutomationProperties.SetName(card, group.Title);
         card.MouseEnter += (_, _) => { card.Background = CardHover; card.BorderBrush = CardLineHover; };
@@ -723,51 +581,30 @@ internal sealed class AppCenterWindow : Window
     private Border AppTile(DockItem item, bool allowReorder, bool fromSource, int generation)
     {
         var art = new Grid { Width = 52, Height = 52 };
-        bool system = item.Path is "shell:RecycleBinFolder" or "shell:MyComputerFolder" or "shell:Downloads" or "ms-settings:" or "ms-screenclip:";
-
-        if (item.IsGroup)
-        {
-            art.Children.Add(FolderThumbnail(item, generation));
-        }
+        bool system = IsSystemPath(item.Path);
+        if (item.IsGroup) art.Children.Add(FolderThumbnail(item, generation));
         else if (system)
         {
             var icon = DockWindow.Artwork(item);
             if (icon is TextBlock glyph) { glyph.Foreground = Blue; glyph.Effect = null; }
             art.Children.Add(icon);
         }
-        else
-        {
-            art.Children.Add(SmallPlaceholder(24));
-        }
+        else art.Children.Add(SmallPlaceholder(24));
 
-        var caption = Label(item.Name, 12);
+        var caption = Text(item.Name, 12);
         caption.TextAlignment = TextAlignment.Center;
         caption.Margin = new Thickness(4, 6, 4, 0);
 
-        var body = new StackPanel
-        {
-            IsHitTestVisible = false,
-            VerticalAlignment = VerticalAlignment.Center,
-            Children = { art, caption },
-        };
-
         var tile = new Border
         {
-            Child = body,
-            Tag = item,
-            Height = 96,
-            Background = Brushes.Transparent,
-            Margin = new Thickness(2),
-            Padding = new Thickness(2, 6, 2, 4),
+            Child = new StackPanel { IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Center, Children = { art, caption } },
+            Tag = item, Height = 96, Background = Brushes.Transparent, Margin = new Thickness(2),
+            Padding = new Thickness(2, 6, 2, 4), CornerRadius = new CornerRadius(14), Cursor = Cursors.Hand,
             ToolTip = item.IsGroup ? $"{item.Name} ({item.Children?.Count ?? 0})" : item.Name + "\n" + item.Path,
-            CornerRadius = new CornerRadius(14),
-            Cursor = Cursors.Hand,
             Opacity = item.IsMissing ? .55 : 1,
         };
         System.Windows.Automation.AutomationProperties.SetName(tile, item.Name);
-
-        if (!item.IsGroup && !system)
-            _ = LoadIcon(art, tile, item.Path, generation, margin: 3);
+        if (!item.IsGroup && !system) _ = LoadIcon(art, tile, item.Path, generation, margin: 3);
 
         tile.MouseEnter += (_, _) => tile.Background = Pale;
         tile.MouseLeave += (_, _) => tile.Background = Brushes.Transparent;
@@ -800,20 +637,12 @@ internal sealed class AppCenterWindow : Window
         var leaves = DockTree.Leaves(folder.Children ?? new List<DockItem>()).Take(4).ToList();
         var box = new Border
         {
-            Width = 52,
-            Height = 52,
-            CornerRadius = new CornerRadius(14),
-            Background = FolderBoxBg,
-            BorderBrush = FolderBoxLine,
-            BorderThickness = new Thickness(1),
-            Padding = new Thickness(4),
+            Width = 52, Height = 52, CornerRadius = new CornerRadius(14),
+            Background = FolderBoxBg, BorderBrush = FolderBoxLine, BorderThickness = new Thickness(1), Padding = new Thickness(4),
         };
         if (leaves.Count == 0)
         {
-            var glyph = DockWindow.Glyph("\uE8B7", 28);
-            glyph.Foreground = Blue;
-            glyph.Effect = null;
-            box.Child = glyph;
+            box.Child = SettingsTheme.IconGlyph("\uE8B7", 28, Blue);
             return box;
         }
 
@@ -821,8 +650,7 @@ internal sealed class AppCenterWindow : Window
         foreach (var child in leaves)
         {
             var slot = new Grid { Width = 20, Height = 20, Margin = new Thickness(1) };
-            bool sys = child.Path is "shell:RecycleBinFolder" or "shell:MyComputerFolder" or "shell:Downloads" or "ms-settings:" or "ms-screenclip:";
-            if (sys)
+            if (IsSystemPath(child.Path))
             {
                 var icon = DockWindow.Artwork(child);
                 if (icon is TextBlock g) { g.FontSize = 14; g.Foreground = Blue; g.Effect = null; }
@@ -839,13 +667,7 @@ internal sealed class AppCenterWindow : Window
         return box;
     }
 
-    private static TextBlock SmallPlaceholder(double size)
-    {
-        var g = DockWindow.Glyph("\uE8A5", size);
-        g.Foreground = Muted;
-        g.Effect = null;
-        return g;
-    }
+    private static TextBlock SmallPlaceholder(double size) => SettingsTheme.IconGlyph("\uE8A5", size, Muted);
 
     // 仅在后台读取图标，过期代次不覆盖新页面。
     private async Task LoadIcon(Grid art, Border? tile, string path, int generation, double margin)
@@ -888,13 +710,11 @@ internal sealed class AppCenterWindow : Window
             if (!drop)
             {
                 tile.BorderBrush = Blue;
-                tile.BorderThickness = merge ? new Thickness(2) :
-                    new Thickness(x < .5 ? 3 : 0, 0, x < .5 ? 0 : 3, 0);
+                tile.BorderThickness = merge ? new Thickness(2) : new Thickness(x < .5 ? 3 : 0, 0, x < .5 ? 0 : 3, 0);
                 return;
             }
             tile.BorderThickness = new Thickness(0);
-            int index = CurrentMine.IndexOf(target) + (x < .5 ? 0 : 1);
-            Move(_drag, CurrentMine, index, merge ? target : null);
+            Move(_drag, CurrentMine, CurrentMine.IndexOf(target) + (x < .5 ? 0 : 1), merge ? target : null);
         }
         tile.DragOver += (_, e) => Handle(e, false);
         tile.DragLeave += (_, _) => tile.BorderThickness = new Thickness(0);
@@ -903,29 +723,24 @@ internal sealed class AppCenterWindow : Window
 
     private void Move(DockItem item, List<DockItem> dest, int index, DockItem? merge = null)
     {
-        var source = AppCatalog.Parent(_dock.Catalog, item);
-        if (source == null) return;
-        _dock.ChangeCatalog(() => DockTree.Move(source, item, dest, index, merge, T("group.default")));
+        if (AppCatalog.Parent(_dock.Catalog, item) is { } source)
+            _dock.ChangeCatalog(() => DockTree.Move(source, item, dest, index, merge, T("group.default")));
     }
 
     private void MenuFor(DockItem item, Border tile, bool fromSource)
     {
         var menu = new ContextMenu();
         void Add(string title, Action action) => DockWindow.Option(menu, title, action);
+        void Disabled(string title) => menu.Items.Add(new MenuItem { Header = title, IsEnabled = false });
 
         if (fromSource)
         {
-            Add(L("打开", "Open"), () => Open(item, fromSource: true));
-            if (_dock.FindPin(item.Path) == null)
-                Add(L("固定到主栏", "Pin to Dock"), () => _dock.PinFromCatalog(item));
-            else
-                menu.Items.Add(new MenuItem { Header = L("已固定到主栏", "Already pinned"), IsEnabled = false });
-
+            Add(L("打开", "Open"), () => Open(item, true));
+            if (_dock.FindPin(item.Path) == null) Add(L("固定到主栏", "Pin to Dock"), () => _dock.PinFromCatalog(item));
+            else Disabled(L("已固定到主栏", "Already pinned"));
             if (!AppCatalog.ContainsPath(_dock.Catalog, item.Path))
                 Add(L("加入我的应用", "Add to My Apps"), () => _dock.AddToCatalog(_dock.Catalog, new[] { new DockItem { Name = item.Name, Path = item.Path } }));
-            else
-                menu.Items.Add(new MenuItem { Header = L("已在我的应用中", "In My Apps"), IsEnabled = false });
-
+            else Disabled(L("已在我的应用中", "In My Apps"));
             menu.Items.Add(new Separator());
             Add(L("刷新应用列表", "Refresh list"), () => _ = EnsureSourceLoadedAsync(force: true));
         }
@@ -933,16 +748,12 @@ internal sealed class AppCenterWindow : Window
         {
             var source = AppCatalog.Parent(_dock.Catalog, item);
             if (source == null) return;
-            Add(L("打开", "Open"), () => Open(item, fromSource: false));
-            if (item.IsGroup || _dock.FindPin(item.Path) == null)
-                Add(L("固定到主栏", "Pin to Dock"), () => _dock.PinFromCatalog(item));
-            else
-                menu.Items.Add(new MenuItem { Header = L("已固定", "Already pinned"), IsEnabled = false });
+            Add(L("打开", "Open"), () => Open(item, false));
+            if (item.IsGroup || _dock.FindPin(item.Path) == null) Add(L("固定到主栏", "Pin to Dock"), () => _dock.PinFromCatalog(item));
+            else Disabled(L("已固定", "Already pinned"));
             Add(L("重命名", "Rename"), () => Dialog(() => _dock.Rename(item, owner: this)));
-            if (source.IndexOf(item) > 0)
-                Add(L("移到最前", "Move to front"), () => Move(item, source, 0));
-            if (source != _dock.Catalog)
-                Add(L("移到应用中心首页", "Move to top level"), () => Move(item, _dock.Catalog, 0));
+            if (source.IndexOf(item) > 0) Add(L("移到最前", "Move to front"), () => Move(item, source, 0));
+            if (source != _dock.Catalog) Add(L("移到应用中心首页", "Move to top level"), () => Move(item, _dock.Catalog, 0));
             var groups = new MenuItem { Header = L("移入文件夹", "Move to folder") };
             foreach (var group in source.Where(i => i.IsGroup && i != item))
             {
@@ -972,16 +783,9 @@ internal sealed class AppCenterWindow : Window
                     if (ok) _dock.ChangeCatalog(() => source.Remove(item));
                 });
             }
-            else
-            {
-                Add(L("仅从应用中心移除", "Remove from App Center only"), () => _dock.ChangeCatalog(() => source.Remove(item)));
-            }
+            else Add(L("仅从应用中心移除", "Remove from App Center only"), () => _dock.ChangeCatalog(() => source.Remove(item)));
         }
 
-        _menu = true;
-        menu.PlacementTarget = tile;
-        menu.Placement = PlacementMode.MousePoint;
-        menu.Closed += (_, _) => _menu = false;
-        menu.IsOpen = true;
+        ShowContextMenu(menu, tile, PlacementMode.MousePoint);
     }
 }
