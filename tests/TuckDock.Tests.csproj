@@ -25,6 +25,7 @@
     <Reference Include="UIAutomationClient" />
     <Reference Include="UIAutomationTypes" />
     <Reference Include="WindowsBase" />
+    <Compile Include="..\src\Services\NativeMethods.cs" />
     <Compile Include="..\src\Services\IconNormalizer.cs" />
     <Compile Include="..\src\Services\IconService.cs" />
     <Compile Include="..\src\Services\ShortcutResolver.cs" />

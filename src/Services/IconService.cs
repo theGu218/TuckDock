@@ -6,6 +6,7 @@ using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using static TuckDock.Services.NativeMethods;
 
 namespace TuckDock.Services
 {
@@ -269,16 +270,20 @@ namespace TuckDock.Services
             }
         }
 
-        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-        private struct SHFILEINFO
+        /// <summary>按名称/扩展名取系统外壳图标（useAttributes=true 时文件不必存在），结果已冻结可直接用于 UI。</summary>
+        internal static BitmapSource? GetShellIcon(string name, uint attributes, bool useAttributes)
         {
-            public IntPtr hIcon;
-            public int iIcon;
-            public uint dwAttributes;
-            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)]
-            public string szDisplayName;
-            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 80)]
-            public string szTypeName;
+            try
+            {
+                var source = LoadLarge(name, useAttributes ? SHGFI_USEFILEATTRIBUTES : 0, attributes);
+                if (source?.CanFreeze == true) source.Freeze();
+                return source;
+            }
+            catch (Exception ex)
+            {
+                LogService.Warn("读取 shell 图标失败：" + ex.Message);
+                return null;
+            }
         }
 
         [ComImport]
@@ -323,14 +328,8 @@ namespace TuckDock.Services
         private const uint SHGFI_USEFILEATTRIBUTES = 0x000000010;
         private const uint FILE_ATTRIBUTE_NORMAL = 0x00000080;
 
-        [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
-        private static extern IntPtr SHGetFileInfo(string path, uint attributes, ref SHFILEINFO info, uint size, uint flags);
-
         [DllImport("shell32.dll")]
         private static extern int SHGetImageList(int iImageList, ref Guid riid, out IImageList? ppv);
-
-        [DllImport("user32.dll")]
-        private static extern bool DestroyIcon(IntPtr handle);
 
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         private static extern uint PrivateExtractIconsW(string file, int index, int width, int height, out IntPtr icon, out int id, uint count, uint flags);

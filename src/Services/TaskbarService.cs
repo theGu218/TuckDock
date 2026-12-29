@@ -1,5 +1,5 @@
 using System;
-using System.Runtime.InteropServices;
+using static TuckDock.Services.NativeMethods;
 
 namespace TuckDock.Services;
 
@@ -16,9 +16,6 @@ namespace TuckDock.Services;
 /// </summary>
 public static class TaskbarService
 {
-    private const int SW_HIDE = 0;
-    private const int SW_SHOW = 5;
-
     /// <summary>查找主屏任务栏（Shell_TrayWnd）窗口句柄。</summary>
     public static bool TryFindTaskbar(out IntPtr hWnd)
     {
@@ -82,30 +79,4 @@ public static class TaskbarService
         visible = IsWindowVisible(tray);
         return true;
     }
-
-    private const int GWL_STYLE = -16;
-    private const int WS_VISIBLE = 0x10000000;
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern IntPtr FindWindow(string? lpClassName, string? lpWindowName);
-
-    [DllImport("user32.dll")]
-    private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
-
-    [DllImport("user32.dll")]
-    private static extern bool IsWindowVisible(IntPtr hWnd);
-
-    [DllImport("user32.dll")]
-    private static extern int GetWindowLong(IntPtr hWnd, int nIndex);
-
-    [DllImport("user32.dll")]
-    private static extern bool SetWindowPos(
-        IntPtr hWnd, IntPtr hWndInsertAfter, int x, int y, int cx, int cy, uint uFlags);
-
-    private const uint SWP_NOSIZE = 0x0001;
-    private const uint SWP_NOMOVE = 0x0002;
-    private const uint SWP_NOZORDER = 0x0004;
-    private const uint SWP_NOACTIVATE = 0x0010;
-    private const uint SWP_SHOWWINDOW = 0x0040;
-    private const uint SWP_HIDEWINDOW = 0x0080;
 }

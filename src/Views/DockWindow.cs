@@ -155,11 +155,9 @@ public partial class DockWindow : Window
     internal static void PreventActivation(Window window)
     {
         var handle = new WindowInteropHelper(window).Handle;
-        SetWindowLong(handle, -20, GetWindowLong(handle, -20) | 0x08000080);
+        NativeMethods.SetWindowLong(handle, NativeMethods.GWL_EXSTYLE,
+            NativeMethods.GetWindowLong(handle, NativeMethods.GWL_EXSTYLE) | 0x08000080);
     }
-
-    [DllImport("user32.dll")] private static extern int GetWindowLong(IntPtr hwnd, int n);
-    [DllImport("user32.dll")] private static extern int SetWindowLong(IntPtr hwnd, int n, int style);
 
     internal static Border ButtonTile(UIElement artwork, string tip, Action? click = null)
     {

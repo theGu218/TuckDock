@@ -6,6 +6,7 @@ using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using TuckDock.Services;
+using static TuckDock.Services.NativeMethods;
 
 namespace TuckDock.Views;
 
@@ -223,8 +224,5 @@ public class AutoHideController : IDisposable
 
     [DllImport("user32.dll")]
     private static extern bool GetCursorPos(out POINT lpPoint);
-
-    [DllImport("user32.dll")]
-    private static extern int GetSystemMetrics(int nIndex);
 
 }

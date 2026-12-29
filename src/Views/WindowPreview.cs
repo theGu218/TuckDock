@@ -10,6 +10,7 @@ using System.Windows.Media;
 using System.Windows.Threading;
 using TuckDock.Models;
 using TuckDock.Services;
+using static TuckDock.Services.NativeMethods;
 using static TuckDock.Services.Strings;
 
 namespace TuckDock.Views;
@@ -38,12 +39,6 @@ internal sealed class WindowPreview : Window
     internal bool AnchoredAt(Border tile) => _anchor == tile;
     [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
     [DllImport("user32.dll")] private static extern int SetWindowRgn(IntPtr window, IntPtr region, bool redraw);
-    [DllImport("user32.dll")] private static extern int GetWindowLong(IntPtr hwnd, int index);
-    [DllImport("user32.dll")] private static extern int SetWindowLong(IntPtr hwnd, int index, int style);
-    [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
-    [DllImport("user32.dll")] private static extern int GetSystemMetrics(int index);
-    [DllImport("gdi32.dll")] private static extern IntPtr CreateRoundRectRgn(int l, int t, int r, int b, int w, int h);
-    [DllImport("gdi32.dll")] private static extern bool DeleteObject(IntPtr region);
 
     internal WindowPreview(DockWindow dock, Border anchor, List<AppWindow> windows, bool hover)
     {

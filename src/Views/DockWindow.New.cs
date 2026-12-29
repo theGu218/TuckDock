@@ -42,11 +42,11 @@ public partial class DockWindow
     internal void FillNewMenu(DockItem? group, ItemCollection items)
     {
         var folder = new MenuItem { Header = L("文件夹", "Folder") };
-        SetMenuIcon(folder, ShellIcon("folder", 0x10, true));   // FILE_ATTRIBUTE_DIRECTORY
+        SetMenuIcon(folder, IconService.GetShellIcon("folder", 0x10, true));   // FILE_ATTRIBUTE_DIRECTORY
         folder.Click += (_, _) => CreateDesktopItem(group, "folder");
         items.Add(folder);
         var shortcut = new MenuItem { Header = L("快捷方式", "Shortcut") };
-        SetMenuIcon(shortcut, ShellIcon("new.lnk", 0x80, true)); // FILE_ATTRIBUTE_NORMAL
+        SetMenuIcon(shortcut, IconService.GetShellIcon("new.lnk", 0x80, true)); // FILE_ATTRIBUTE_NORMAL
         shortcut.Click += (_, _) => CreateDesktopShortcut(group);
         items.Add(shortcut);
         items.Add(new Separator());
@@ -78,7 +78,7 @@ public partial class DockWindow
                 var icon = IconService.GetIcon(def.Template);
                 if (icon != null) return icon;
             }
-            return ShellIcon("file" + def.Ext, 0x80, true);   // 按扩展名取系统关联图标
+            return IconService.GetShellIcon("file" + def.Ext, 0x80, true);   // 按扩展名取系统关联图标
         }
         catch (Exception ex)
         {
@@ -91,47 +91,6 @@ public partial class DockWindow
     {
         if (source == null) return;
         item.Icon = new Image { Source = source, Width = 16, Height = 16 };
-    }
-
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    private struct SHFILEINFO
-    {
-        public IntPtr hIcon;
-        public int iIcon;
-        public uint dwAttributes;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string szDisplayName;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 80)] public string szTypeName;
-    }
-
-    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
-    private static extern IntPtr SHGetFileInfo(string path, uint attributes, ref SHFILEINFO info, uint size, uint flags);
-
-    [DllImport("user32.dll")]
-    private static extern bool DestroyIcon(IntPtr hIcon);
-
-    /// <summary>取系统外壳图标：useAttributes 时只按名字/扩展名判类型（文件不必存在）。</summary>
-    private static ImageSource? ShellIcon(string name, uint attributes, bool useAttributes)
-    {
-        try
-        {
-            var info = new SHFILEINFO();
-            uint flags = 0x100u | (useAttributes ? 0x10u : 0u);   // SHGFI_ICON | SHGFI_USEFILEATTRIBUTES
-            IntPtr result = SHGetFileInfo(name, attributes, ref info, (uint)Marshal.SizeOf(typeof(SHFILEINFO)), flags);
-            if (result == IntPtr.Zero || info.hIcon == IntPtr.Zero) return null;
-            try
-            {
-                var source = Imaging.CreateBitmapSourceFromHIcon(info.hIcon, Int32Rect.Empty,
-                    BitmapSizeOptions.FromEmptyOptions());
-                if (source.CanFreeze) source.Freeze();
-                return source;
-            }
-            finally { DestroyIcon(info.hIcon); }
-        }
-        catch (Exception ex)
-        {
-            LogService.Warn("读取 shell 图标失败：" + ex.Message);
-            return null;
-        }
     }
 
     private static RegistryKey? FindShellNew(string ext)

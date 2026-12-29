@@ -61,7 +61,7 @@ public class DockConfigService
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
             "TuckDock");
 
-        if (IsWritable(preferred))
+        if (NativeMethods.IsDirectoryWritable(preferred, createDirectory: true))
         {
             return preferred;
         }
@@ -69,22 +69,6 @@ public class DockConfigService
         string fallback = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "data");
         LogService.Warn("配置目录不可写，改用程序目录：" + fallback);
         return fallback;
-    }
-
-    private static bool IsWritable(string dir)
-    {
-        try
-        {
-            Directory.CreateDirectory(dir);
-            string probe = Path.Combine(dir, ".write-probe");
-            File.WriteAllText(probe, string.Empty);
-            File.Delete(probe);
-            return true;
-        }
-        catch
-        {
-            return false;
-        }
     }
 
     /// <summary>配置文件完整路径。</summary>

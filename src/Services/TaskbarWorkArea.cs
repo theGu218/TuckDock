@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Runtime.InteropServices;
+using static TuckDock.Services.NativeMethods;
 
 namespace TuckDock.Services;
 
@@ -40,11 +41,11 @@ internal sealed class TaskbarWorkArea
             !SetWorkArea(0x2f, 0, ref rect, 0) || !Read(out var applied) || !applied.Equals(rect)) return false;
         EnumWindows((h, _) => {
             if (!IsWindowVisible(h) || !IsZoomed(h) || IsIconic(h) ||
-                DwmGetWindowAttribute(h, 9, out var frame, 16) != 0 || !frame.Equals(previous) ||
+                DwmGetWindowAttribute(h, 9, out AreaRect frame, 16) != 0 || !frame.Equals(previous) ||
                 !GetWindowRect(h, out var raw)) return true;
             int height = raw.Bottom - raw.Top + rect.Bottom - previous.Bottom;
             // SWP_NOMOVE | NOZORDER | NOACTIVATE | NOOWNERZORDER | ASYNCWINDOWPOS
-            if (height > 0 && !SetWindowPos(h, IntPtr.Zero, 0, 0, raw.Right - raw.Left, height, 0x4216))
+            if (height > 0 && !SetWindowPos(h, IntPtr.Zero, 0, 0, raw.Right - raw.Left, height, 0x4216u))
                 LogService.Warn("最大化窗口未响应工作区更新");
             return true;
         }, IntPtr.Zero);
@@ -124,14 +125,6 @@ internal sealed class TaskbarWorkArea
         catch (Exception ex) { LogService.Warn("恢复工作区失败 " + ex.Message); return false; }
     }
 
-    private delegate bool WindowCallback(IntPtr hwnd, IntPtr context);
-    [DllImport("user32.dll")] private static extern bool EnumWindows(WindowCallback callback, IntPtr context);
-    [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hwnd);
-    [DllImport("user32.dll")] private static extern bool IsZoomed(IntPtr hwnd);
-    [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr hwnd);
-    [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(IntPtr hwnd, int key, out AreaRect rect, int size);
-    [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int w, int h, int flags);
-    [DllImport("user32.dll")] private static extern int GetSystemMetrics(int index);
     [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr hwnd, out AreaRect rect);
     [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW")]
     private static extern bool SystemParametersInfo(uint action, uint param, out AreaRect rect, uint flags);

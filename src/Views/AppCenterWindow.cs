@@ -222,8 +222,8 @@ internal sealed class AppCenterWindow : Window
         footer.Children.Add(_help);
         Row(footer, Dock.Bottom);
 
-        // 中间滚轮滚动内容区（定制纤细圆角滚动条，融入浅蓝卡片视觉）
-        _scroll.Resources.Add(typeof(ScrollBar), CreateSlimScrollBarStyle());
+        // 中间滚轮滚动内容区（复用设置主题纤细圆角滚动条，融入浅蓝卡片视觉）
+        _scroll.Resources.Add(typeof(ScrollBar), SettingsTheme.SlimScrollBarStyle);
         _empty.HorizontalAlignment = HorizontalAlignment.Center;
         _empty.VerticalAlignment = VerticalAlignment.Center;
         _empty.Foreground = Muted;
@@ -289,51 +289,6 @@ internal sealed class AppCenterWindow : Window
         FontWeight = bold ? FontWeights.SemiBold : FontWeights.Normal,
         TextTrimming = TextTrimming.CharacterEllipsis,
     };
-
-    private static Style CreateSlimScrollBarStyle()
-    {
-        const string xaml = @"
-<Style xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'
-       xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'
-       TargetType='ScrollBar'>
-  <Setter Property='Width' Value='8'/>
-  <Setter Property='MinWidth' Value='8'/>
-  <Setter Property='Margin' Value='4,2,0,2'/>
-  <Setter Property='Background' Value='Transparent'/>
-  <Setter Property='Template'>
-    <Setter.Value>
-      <ControlTemplate TargetType='ScrollBar'>
-        <Track x:Name='PART_Track' IsDirectionReversed='True'>
-          <Track.DecreaseRepeatButton>
-            <RepeatButton Command='ScrollBar.PageUpCommand' Opacity='0' Focusable='False'/>
-          </Track.DecreaseRepeatButton>
-          <Track.IncreaseRepeatButton>
-            <RepeatButton Command='ScrollBar.PageDownCommand' Opacity='0' Focusable='False'/>
-          </Track.IncreaseRepeatButton>
-          <Track.Thumb>
-            <Thumb>
-              <Thumb.Template>
-                <ControlTemplate TargetType='Thumb'>
-                  <Border x:Name='pill' Width='6' CornerRadius='3' Background='#C6D8F0' HorizontalAlignment='Center'/>
-                  <ControlTemplate.Triggers>
-                    <Trigger Property='IsMouseOver' Value='True'>
-                      <Setter TargetName='pill' Property='Background' Value='#8EB3E8'/>
-                    </Trigger>
-                    <Trigger Property='IsDragging' Value='True'>
-                      <Setter TargetName='pill' Property='Background' Value='#1E67D2'/>
-                    </Trigger>
-                  </ControlTemplate.Triggers>
-                </ControlTemplate>
-              </Thumb.Template>
-            </Thumb>
-          </Track.Thumb>
-        </Track>
-      </ControlTemplate>
-    </Setter.Value>
-  </Setter>
-</Style>";
-        return (Style)System.Windows.Markup.XamlReader.Parse(xaml);
-    }
 
     private static ControlTemplate RoundButtonTemplate(double radius, Brush hoverBg)
     {

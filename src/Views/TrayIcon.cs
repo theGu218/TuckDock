@@ -229,7 +229,7 @@ public class TrayIcon : IDisposable
         }
         finally
         {
-            DestroyIcon(handle);
+            NativeMethods.DestroyIcon(handle);
         }
     }
 
@@ -244,7 +244,4 @@ public class TrayIcon : IDisposable
         path.CloseFigure();
         return path;
     }
-
-    [System.Runtime.InteropServices.DllImport("user32.dll")]
-    private static extern bool DestroyIcon(IntPtr hIcon);
 }

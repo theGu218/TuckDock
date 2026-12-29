@@ -504,20 +504,7 @@ internal sealed class UpdateService
         return sb.ToString();
     }
 
-    internal static bool CanWriteDirectory(string dir)
-    {
-        try
-        {
-            string probe = Path.Combine(dir, ".tuckdock-write-test-" + Guid.NewGuid().ToString("N").Substring(0, 6));
-            File.WriteAllText(probe, "ok");
-            File.Delete(probe);
-            return true;
-        }
-        catch
-        {
-            return false;
-        }
-    }
+    internal static bool CanWriteDirectory(string dir) => NativeMethods.IsDirectoryWritable(dir);
 
     internal static string FormatBytes(long bytes)
     {

@@ -6,6 +6,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows;
 using System.Windows.Interop;
+using static TuckDock.Services.NativeMethods;
 
 namespace TuckDock.Services;
 
@@ -28,8 +29,6 @@ internal static class ShellActions
     }
     [DllImport("user32.dll")] private static extern uint SendInput(uint count, Input[] inputs, int size);
     [DllImport("user32.dll")] private static extern uint MapVirtualKey(uint code, uint mapType);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr FindWindow(string cls, string? title);
-    [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam);
 
     internal static bool Keys(params ushort[] keys)
     {
@@ -60,8 +59,6 @@ internal static class ShellActions
     [StructLayout(LayoutKind.Sequential)]
     private struct Blur { public int Flags, Enable; public IntPtr Region; public int Transition; }
     [DllImport("dwmapi.dll")] private static extern int DwmEnableBlurBehindWindow(IntPtr hwnd, ref Blur blur);
-    [DllImport("gdi32.dll")] private static extern IntPtr CreateRoundRectRgn(int x, int y, int w, int h, int rx, int ry);
-    [DllImport("gdi32.dll")] private static extern bool DeleteObject(IntPtr handle);
 
     internal static void Glass(Window window, AppSettings settings) =>
         Glass(window, settings, settings.Alpha, settings.Glass);
@@ -94,7 +91,6 @@ internal sealed class AppWindow
     private int _pid;
     internal static IntPtr Foreground => GetForegroundWindow();
     internal bool Live => IsWindowVisible(Handle) && GetWindowThreadProcessId(Handle, out int pid) != 0 && pid == _pid;
-    [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr window, uint message, IntPtr w, IntPtr l);
 
     internal CloseResult RequestClose()
     {
@@ -115,31 +111,19 @@ internal sealed class AppWindow
         if (!string.IsNullOrEmpty(Aumid)) yield return "aumid:" + Aumid;
     }
 
-    private delegate bool Callback(IntPtr hwnd, IntPtr data);
-    [DllImport("user32.dll")] private static extern bool EnumWindows(Callback callback, IntPtr data);
-    [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hwnd);
-    [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr hwnd, uint command);
-    [DllImport("user32.dll")] private static extern int GetWindowLong(IntPtr hwnd, int index);
-    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out int pid);
+    // 保留静态包装以兼容 probe/windows.ps1 通过反射直接调用 AppWindow.ShowWindowAsync / IsIconic。
+    private static bool ShowWindowAsync(IntPtr hwnd, int command) => NativeMethods.ShowWindowAsync(hwnd, command);
+    private static bool IsIconic(IntPtr hwnd) => NativeMethods.IsIconic(hwnd);
+
     [DllImport("user32.dll", CharSet=CharSet.Unicode)] private static extern int GetWindowText(IntPtr hwnd, StringBuilder text, int length);
-    [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out int value, int size);
-    [DllImport("user32.dll")] private static extern bool ShowWindowAsync(IntPtr hwnd, int command);
-    [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr hwnd);
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr hwnd);
     [DllImport("user32.dll")] private static extern void SwitchToThisWindow(IntPtr hwnd, bool altTab);
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
-    [DllImport("kernel32.dll")] private static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
-    [DllImport("kernel32.dll")] private static extern IntPtr GetCurrentProcess();
     [DllImport("kernel32.dll", CharSet=CharSet.Unicode)] private static extern bool QueryFullProcessImageName(IntPtr process, int flags, StringBuilder path, ref int length);
     [DllImport("kernel32.dll", CharSet=CharSet.Unicode)] private static extern int GetApplicationUserModelId(IntPtr process, ref uint length, StringBuilder aumid);
-    [DllImport("kernel32.dll")] private static extern bool CloseHandle(IntPtr handle);
     [DllImport("kernel32.dll", SetLastError = true)] private static extern IntPtr CreateToolhelp32Snapshot(uint flags, uint pid);
     [DllImport("kernel32.dll", EntryPoint = "Process32FirstW", CharSet = CharSet.Unicode)] private static extern bool Process32First(IntPtr snapshot, ref ProcessEntry32 entry);
     [DllImport("kernel32.dll", EntryPoint = "Process32NextW", CharSet = CharSet.Unicode)] private static extern bool Process32Next(IntPtr snapshot, ref ProcessEntry32 entry);
-    [DllImport("advapi32.dll", SetLastError = true)] private static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
-    [DllImport("advapi32.dll", SetLastError = true)] private static extern bool GetTokenInformation(IntPtr token, int infoClass, IntPtr info, int length, out int returnLength);
-    [DllImport("advapi32.dll")] private static extern IntPtr GetSidSubAuthority(IntPtr sid, uint index);
-    [DllImport("advapi32.dll")] private static extern IntPtr GetSidSubAuthorityCount(IntPtr sid);
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct ProcessEntry32
@@ -204,26 +188,8 @@ internal sealed class AppWindow
         catch (EntryPointNotFoundException) { return ""; }
     }
 
-    private static int ReadIntegrityRid(IntPtr process)
-    {
-        if (!OpenProcessToken(process, 0x0008, out IntPtr token)) return -1;
-        try
-        {
-            GetTokenInformation(token, 25, IntPtr.Zero, 0, out int len);
-            if (len <= 0) return -1;
-            IntPtr buf = Marshal.AllocHGlobal(len);
-            try
-            {
-                if (!GetTokenInformation(token, 25, buf, len, out _)) return -1;
-                IntPtr sid = Marshal.ReadIntPtr(buf);
-                byte count = Marshal.ReadByte(GetSidSubAuthorityCount(sid));
-                if (count == 0) return -1;
-                return Marshal.ReadInt32(GetSidSubAuthority(sid, (uint)(count - 1)));
-            }
-            finally { Marshal.FreeHGlobal(buf); }
-        }
-        finally { CloseHandle(token); }
-    }
+    private static int ReadIntegrityRid(IntPtr process) =>
+        TryReadIntegrityRid(process, out int rid, out _) ? rid : -1;
 
     internal bool IsHigherIntegrity()
     {
@@ -238,11 +204,8 @@ internal sealed class AppWindow
         finally { CloseHandle(p); }
     }
 
-    [DllImport("user32.dll")] private static extern bool IsZoomed(IntPtr hwnd);
     [DllImport("user32.dll")] private static extern bool GetClientRect(IntPtr hwnd, out AreaRect rect);
     [DllImport("user32.dll")] private static extern bool GetLayeredWindowAttributes(IntPtr hwnd, out uint key, out byte alpha, out uint flags);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr hwnd, StringBuilder text, int length);
-    [DllImport("dwmapi.dll", EntryPoint = "DwmGetWindowAttribute")] private static extern int ReadFrame(IntPtr hwnd, int key, out AreaRect rect, int size);
     private static long _nextScan;
     private static readonly List<(AreaRect Rect, bool Zoomed)> Frames = new();
     private static bool _fullscreen, _anyOnPrimary;
@@ -266,7 +229,7 @@ internal sealed class AppWindow
                 if (DockAvoidance.IsIgnoredOverlay(ex, hasAlpha, lAlpha)) return true;
                 GetWindowThreadProcessId(h, out int pid);
                 if (pid == Self || (DwmGetWindowAttribute(h, 14, out int cloak, 4) == 0 && cloak != 0) ||
-                    ReadFrame(h, 9, out var r, 16) != 0 || r.Right <= r.Left || r.Bottom <= r.Top) return true;
+                    DwmGetWindowAttribute(h, 9, out AreaRect r, 16) != 0 || r.Right <= r.Left || r.Bottom <= r.Top) return true;
                 GetClassName(h, cls, cls.Capacity);
                 if (cls.ToString() is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd"
                     or "TopLevelWindowForOverflowXamlIsland" or "NotifyIconOverflowWindow") return true;

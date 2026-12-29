@@ -1,5 +1,6 @@
 using System;
 using System.Runtime.InteropServices;
+using static TuckDock.Services.NativeMethods;
 
 namespace TuckDock.Services;
 
@@ -10,8 +11,6 @@ internal sealed class ForegroundTracker : IDisposable
     [DllImport("user32.dll")] private static extern IntPtr SetWinEventHook(uint first, uint last, IntPtr module,
         Changed callback, uint process, uint thread, uint flags);
     [DllImport("user32.dll")] private static extern bool UnhookWinEvent(IntPtr hook);
-    [DllImport("user32.dll")] private static extern int GetWindowLong(IntPtr hwnd, int index);
-    [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr hwnd, uint command);
     private readonly Changed _fgCallback;
     private readonly Changed _winCallback;
     private readonly IntPtr _fgHook;

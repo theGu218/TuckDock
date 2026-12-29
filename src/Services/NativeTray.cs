@@ -1,7 +1,7 @@
 using System;
-using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Windows.Automation;
+using static TuckDock.Services.NativeMethods;
 
 namespace TuckDock.Services;
 
@@ -176,7 +176,4 @@ internal sealed class NativeTray
 
     internal static bool IsOpen => IsWindowVisible(FindWindow("TopLevelWindowForOverflowXamlIsland", null)) ||
         IsWindowVisible(FindWindow("NotifyIconOverflowWindow", null));
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr FindWindow(string cls, string? title);
-    [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hwnd);
 }

@@ -1,6 +1,7 @@
 using System;
 using System.Runtime.InteropServices;
 using System.Text;
+using static TuckDock.Services.NativeMethods;
 
 namespace TuckDock.Services;
 
@@ -26,8 +27,6 @@ public enum StartupIntegrityAction
 /// </summary>
 public static class DesktopIconService
 {
-    private const int SW_HIDE = 0;
-    private const int SW_SHOW = 5;
     private const uint WM_COMMAND = 0x0111;
     private static readonly IntPtr IDM_TOGGLE_DESKTOP_ICONS = (IntPtr)0x7402;
     private const uint SMTO_ABORTIFHUNG = 0x0002;
@@ -244,8 +243,8 @@ public static class DesktopIconService
             return null;
         }
 
-        GetWindowThreadProcessId(hwnd, out uint pid);
-        if (pid == 0)
+        GetWindowThreadProcessId(hwnd, out int pid);
+        if (pid <= 0)
         {
             return null;
         }
@@ -269,116 +268,17 @@ public static class DesktopIconService
 
     private static string GetProcessIntegrityLevel(IntPtr processHandle)
     {
-        IntPtr token = IntPtr.Zero;
-        IntPtr buffer = IntPtr.Zero;
-
-        try
+        if (!TryReadIntegrityRid(processHandle, out int rid, out string? error))
+            return "unknown(" + error + ")";
+        return rid switch
         {
-            if (!OpenProcessToken(processHandle, TOKEN_QUERY, out token))
-            {
-                return "unknown(OpenProcessToken 失败)";
-            }
-
-            if (!GetTokenInformation(token, TokenIntegrityLevel, IntPtr.Zero, 0, out int needed)
-                && needed <= 0)
-            {
-                return "unknown(尺寸查询失败)";
-            }
-
-            buffer = Marshal.AllocHGlobal(needed);
-            if (!GetTokenInformation(token, TokenIntegrityLevel, buffer, needed, out _))
-            {
-                return "unknown(GetTokenInformation 失败)";
-            }
-
-            // TOKEN_MANDATORY_LABEL -> SID_AND_ATTRIBUTES { PSID Sid; DWORD Attributes }
-            IntPtr sid = Marshal.ReadIntPtr(buffer);
-            int subAuthorities = Marshal.ReadByte(sid, 1);
-            int rid = Marshal.ReadInt32(sid, 8 + (subAuthorities - 1) * 4);
-
-            return rid switch
-            {
-                0x1000 => "Low",
-                0x2000 => "Medium",
-                0x3000 => "High",
-                0x4000 => "System",
-                _ => "0x" + rid.ToString("X4"),
-            };
-        }
-        catch (Exception ex)
-        {
-            return "unknown(" + ex.GetType().Name + ")";
-        }
-        finally
-        {
-            if (buffer != IntPtr.Zero)
-            {
-                Marshal.FreeHGlobal(buffer);
-            }
-            if (token != IntPtr.Zero)
-            {
-                CloseHandle(token);
-            }
-        }
+            0x1000 => "Low",
+            0x2000 => "Medium",
+            0x3000 => "High",
+            0x4000 => "System",
+            _ => "0x" + rid.ToString("X4"),
+        };
     }
-
-    private const uint TOKEN_QUERY = 0x0008;
-    private const int TokenIntegrityLevel = 25;
-    private const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
-
-    [DllImport("advapi32.dll", SetLastError = true)]
-    private static extern bool OpenProcessToken(IntPtr processHandle, uint desiredAccess, out IntPtr tokenHandle);
-
-    [DllImport("advapi32.dll", SetLastError = true)]
-    private static extern bool GetTokenInformation(IntPtr tokenHandle, int tokenInformationClass, IntPtr info, int infoLength, out int returnLength);
-
-    [DllImport("kernel32.dll")]
-    private static extern IntPtr GetCurrentProcess();
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern IntPtr OpenProcess(uint desiredAccess, bool inheritHandle, uint processId);
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern bool CloseHandle(IntPtr handle);
-
-    [DllImport("user32.dll")]
-    private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
-
-    private delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern IntPtr FindWindow(string? lpClassName, string? lpWindowName);
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern IntPtr FindWindowEx(IntPtr hWndParent, IntPtr hWndChildAfter, string? lpszClass, string? lpszWindow);
-
-    [DllImport("user32.dll")]
-    private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
-
-    [DllImport("user32.dll")]
-    private static extern bool IsWindowVisible(IntPtr hWnd);
-
-    [DllImport("user32.dll")]
-    private static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    private static extern int GetClassName(IntPtr hWnd, StringBuilder lpClassName, int nMaxCount);
-
-    private const int GWL_STYLE = -16;
-    private const int WS_VISIBLE = 0x10000000;
-
-    [DllImport("user32.dll")]
-    private static extern int GetWindowLong(IntPtr hWnd, int nIndex);
-
-    [DllImport("user32.dll")]
-    private static extern bool SetWindowPos(
-        IntPtr hWnd,
-        IntPtr hWndInsertAfter,
-        int x,
-        int y,
-        int cx,
-        int cy,
-        uint uFlags);
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern IntPtr SendMessageTimeout(
@@ -392,11 +292,4 @@ public static class DesktopIconService
 
     [DllImport("user32.dll")]
     private static extern bool RedrawWindow(IntPtr hWnd, IntPtr lprcUpdate, IntPtr hrgnUpdate, uint flags);
-
-    private const uint SWP_NOSIZE = 0x0001;
-    private const uint SWP_NOMOVE = 0x0002;
-    private const uint SWP_NOZORDER = 0x0004;
-    private const uint SWP_NOACTIVATE = 0x0010;
-    private const uint SWP_SHOWWINDOW = 0x0040;
-    private const uint SWP_HIDEWINDOW = 0x0080;
 }
