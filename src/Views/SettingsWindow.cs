@@ -994,20 +994,4 @@ public sealed partial class SettingsWindow : Window
         right.Children.Add(value);
         return SettingsTheme.CardRow(title, subtitle, right);
     }
-
-    private void Field(string label, Control control)
-    {
-        System.Windows.Automation.AutomationProperties.SetName(control, label);
-        _page.Children.Add(SettingsTheme.Card(SettingsTheme.CardRow(label, null, control)));
-    }
-
-    private void Hint(string text) => _page.Children.Add(new TextBlock
-    {
-        Text = text,
-        TextWrapping = TextWrapping.Wrap,
-        FontSize = 12.5,
-        LineHeight = 20,
-        Foreground = SettingsTheme.Muted,
-        Margin = new Thickness(2, 4, 2, 10),
-    });
 }

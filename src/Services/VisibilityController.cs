@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 
 namespace TuckDock.Services;
 
@@ -323,4 +324,69 @@ public class VisibilityController
             LogService.Warn("删除状态标记失败：" + ex.Message);
         }
     }
+}
+
+/// <summary>桌面图标可见性控制器（c3），固定「桌面图标」目标与标记文件名。</summary>
+public class IconVisibilityController
+{
+    internal const string FlagFileName = "icons-hidden.flag";
+    private readonly VisibilityController _core;
+
+    public IconVisibilityController(string stateDirectory)
+        => _core = new VisibilityController(stateDirectory, FlagFileName, new DesktopIconTarget());
+
+    public bool DesiredVisible => _core.DesiredVisible;
+    internal void HideAtStartup() => _core.HideAtStartup();
+    internal void CancelStartupHide() => _core.CancelStartupHide();
+    public bool SetVisible(bool visible, out string error) => _core.SetVisible(visible, out error);
+    public void SyncToDesired() => _core.SyncToDesired();
+    public void RestoreOnExit() => _core.RestoreOnExit();
+    public static void RecoverStaleState(string stateDirectory)
+        => VisibilityController.RecoverStaleState(stateDirectory, FlagFileName, new DesktopIconTarget());
+}
+
+/// <summary>任务栏可见性控制器（c11），固定「任务栏」目标与独立标记文件名。</summary>
+public class TaskbarVisibilityController
+{
+    internal const string FlagFileName = "taskbar-hidden.flag";
+    private readonly VisibilityController _core;
+
+    public TaskbarVisibilityController(string stateDirectory) : this(stateDirectory, null) { }
+
+    internal TaskbarVisibilityController(string stateDirectory, Action? beforeHide)
+        => _core = new VisibilityController(stateDirectory, FlagFileName, new TaskbarTarget(stateDirectory) { BeforeHide = beforeHide });
+
+    public bool DesiredVisible => _core.DesiredVisible;
+    internal void HideAtStartup() => _core.HideAtStartup();
+    internal void CancelStartupHide() => _core.CancelStartupHide();
+    public bool SetVisible(bool visible, out string error) => _core.SetVisible(visible, out error);
+    public void SyncToDesired() => _core.SyncToDesired();
+    public void RestoreOnExit() => _core.RestoreOnExit();
+    public static void RecoverStaleState(string stateDirectory)
+        => VisibilityController.RecoverStaleState(stateDirectory, FlagFileName, new TaskbarTarget(stateDirectory));
+}
+
+internal static class LogonSession
+{
+    // WTSSessionInfo 返回的 WTSINFOW 尾部依次为 LogonTime 和 CurrentTime，仅用于区分崩溃重启与重新登录。
+    internal static DateTime? StartUtc()
+    {
+        const int currentSession = -1, sessionInfo = 24;
+        if (!WTSQuerySessionInformationW(IntPtr.Zero, currentSession, sessionInfo, out var info, out int size))
+            return null;
+        try
+        {
+            if (info == IntPtr.Zero || size != 216) return null;
+            long stamp = Marshal.ReadInt64(info, size - 16);
+            if (stamp <= 0 || stamp > DateTime.UtcNow.ToFileTimeUtc()) return null;
+            return DateTime.FromFileTimeUtc(stamp);
+        }
+        finally { WTSFreeMemory(info); }
+    }
+
+    [DllImport("wtsapi32.dll", ExactSpelling = true)]
+    private static extern bool WTSQuerySessionInformationW(IntPtr server, int session, int type, out IntPtr data, out int size);
+
+    [DllImport("wtsapi32.dll")]
+    private static extern void WTSFreeMemory(IntPtr memory);
 }

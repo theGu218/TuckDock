@@ -24,7 +24,30 @@ internal static class ShortcutExport
         return File.Exists(system) ? system : path;
     }
 
-    internal static string Target(string path) => ReadTarget(path, forIcon: false);
+    internal static string Target(string path)
+    {
+        object? shell = null, link = null;
+        try
+        {
+            shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell", true)!);
+            link = ((dynamic)shell).CreateShortcut(path);
+            string? target = ((dynamic)link).TargetPath;
+            if (!string.IsNullOrWhiteSpace(target)) target = Environment.ExpandEnvironmentVariables(target!);
+            string? arguments = ((dynamic)link).Arguments;
+            if (string.IsNullOrWhiteSpace(target))
+            {
+                string? aumid = TryReadShellAumid(path);
+                return aumid ?? path;
+            }
+            return !IsBenignArguments(arguments) ? path : target!;
+        }
+        catch (Exception ex) { LogService.Warn(ex.Message); return path; }
+        finally
+        {
+            if (link != null) Marshal.ReleaseComObject(link);
+            if (shell != null) Marshal.ReleaseComObject(shell);
+        }
+    }
 
     /// <summary>判断解析后的应用键是否可对应运行中窗口（本地 exe 或商店应用 aumid:）。</summary>
     internal static bool IsAppKey(string? key) =>
@@ -160,47 +183,6 @@ internal static class ShortcutExport
             if (!benign) return false;
         }
         return true;
-    }
-
-    // 仅当快捷方式未指定图标时，才尝试从其本地 EXE 获取更清晰的图像。
-    internal static string? IconTarget(string path)
-    {
-        if (!path.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase) || path.Length < 3 || path[1] != ':')
-            return null;
-        string target = ReadTarget(path, forIcon: true);
-        return target.Length > 2 && target[1] == ':' && target.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
-            ? target : null;
-    }
-
-    private static string ReadTarget(string path, bool forIcon)
-    {
-        object? shell = null, link = null;
-        try
-        {
-            shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell", true)!);
-            link = ((dynamic)shell).CreateShortcut(path);
-            string? target = ((dynamic)link).TargetPath;
-            if (!string.IsNullOrWhiteSpace(target)) target = Environment.ExpandEnvironmentVariables(target!);
-            if (forIcon)
-            {
-                string? location = ((dynamic)link).IconLocation;
-                return string.IsNullOrWhiteSpace(location) || location == ",0" || location == ", 0"
-                    ? target ?? path : path;
-            }
-            string? arguments = ((dynamic)link).Arguments;
-            if (string.IsNullOrWhiteSpace(target))
-            {
-                string? aumid = TryReadShellAumid(path);
-                return aumid ?? path;
-            }
-            return !IsBenignArguments(arguments) ? path : target!;
-        }
-        catch (Exception ex) { LogService.Warn(ex.Message); return path; }
-        finally
-        {
-            if (link != null) Marshal.ReleaseComObject(link);
-            if (shell != null) Marshal.ReleaseComObject(shell);
-        }
     }
 
     /// <summary>

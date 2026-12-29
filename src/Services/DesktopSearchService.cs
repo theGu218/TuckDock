@@ -102,14 +102,4 @@ public static class DesktopSearchService
         result.Files.Sort(StringComparer.OrdinalIgnoreCase);
         return result;
     }
-
-    /// <summary>兼容旧调用：桌面范围递归查找 Office 文件（逐目录容错）。</summary>
-    public static IReadOnlyList<string> FindOfficeFiles(string? keyword = null, int limit = 200)
-    {
-        var scan = Scan(DesktopDirectory, limit);
-        var results = new List<string>();
-        foreach (string file in scan.Files)
-            if (Matches(file, keyword)) results.Add(file);
-        return results;
-    }
 }

@@ -189,17 +189,6 @@ public static class DesktopIconService
         return true;
     }
 
-    /// <summary>把当前状态描述成一行日志用的文字。</summary>
-    public static string Describe()
-    {
-        if (!TryGetVisible(out bool visible))
-        {
-            return "桌面图标容器不可用（explorer 可能没运行）";
-        }
-
-        return visible ? "桌面图标：可见" : "桌面图标：已隐藏";
-    }
-
     /// <summary>
     /// 根据当前进程与桌面外壳（explorer）的完整性级别决定启动策略：
     /// 仅拦截真正无法控制桌面/任务栏的 Low；High 与 System 均放行，
