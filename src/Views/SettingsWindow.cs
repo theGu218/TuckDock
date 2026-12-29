@@ -27,6 +27,7 @@ public sealed partial class SettingsWindow : Window
     private string _section = "";
     private string? _diagFeedback;
     private string? _aboutRenderedTag;
+    private int _renderedStatusStyle = -1;
     private System.Windows.Shapes.Ellipse? _aboutNavBadge;
     private Action? _refreshAboutControls;
     private readonly Action _onUpdateStateChanged;
@@ -99,6 +100,11 @@ public sealed partial class SettingsWindow : Window
         {
             if (!IsLoaded || _building) return;
             RefreshNotice();
+            if (_index == 1 && _renderedStatusStyle != _prefs.StatusStyle)
+            {
+                Build(1);
+                return;
+            }
             if (_index != 0 && _index != 4 && _index != 5) return;
             System.Windows.Input.Keyboard.ClearFocus();
             double position = _body.VerticalOffset;
@@ -279,7 +285,16 @@ public sealed partial class SettingsWindow : Window
 
     private void BuildAppearancePage()
     {
-        _page.Children.Add(SettingsTheme.SectionTitle(L("底板材质", "Surface"), first: true));
+        _renderedStatusStyle = _prefs.StatusStyle;
+        _page.Children.Add(SettingsTheme.SectionTitle(L("状态栏风格", "Status bar style"), first: true));
+        _page.Children.Add(SettingsTheme.Card(
+            ChoiceRow(L("显示位置与样式", "Position & style"),
+                L("右下角悬浮为经典紧凑样式；顶部状态栏为 26px 极细全宽贴顶条，有窗口自动避让、鼠标触顶呼出，底栏可全屏居中。",
+                  "Bottom-right floating (classic) or a slim 26px top bar that dodges windows, reveals at the top edge, and centers the Dock."),
+                new[] { L("右下角悬浮（默认）", "Bottom-right floating"), L("顶部状态栏", "Top status bar") },
+                _prefs.StatusStyle, v => _prefs.StatusStyle = v)));
+
+        _page.Children.Add(SettingsTheme.SectionTitle(L("底板材质", "Surface")));
         _page.Children.Add(SettingsTheme.Card(
             SwitchRow(L("跟随 Windows 明暗主题", "Follow Windows theme"),
                 L("随系统浅色 / 深色模式自动调整底板色调。", "Match Windows light or dark mode automatically."),
@@ -519,7 +534,7 @@ public sealed partial class SettingsWindow : Window
         _page.Children.Add(SettingsTheme.Card(
             SwitchRow(L("在 Dock 显示「桌面」按钮", "Show desktop toggle on Dock"), null, _prefs.ShowDesktopToggle, v => _prefs.ShowDesktopToggle = v, padY: 7),
             SwitchRow(L("在 Dock 显示「任务栏」按钮", "Show taskbar toggle on Dock"), null, _prefs.ShowTaskbarToggle, v => _prefs.ShowTaskbarToggle = v, padY: 7),
-            SwitchRow(L("显示右下角状态区", "Show status area"), null, _prefs.Status, v => _prefs.Status = v, name: "ShowStatusArea", padY: 7),
+            SwitchRow(L("显示状态区", "Show status area"), null, _prefs.Status, v => _prefs.Status = v, name: "ShowStatusArea", padY: 7),
             ChoiceRow(L("状态区显示方式", "Status area mode"), null,
                 new[] { L("跟随主栏规则", "Follow Dock"), L("定时收起", "Auto-hide"), L("始终显示", "Always show") },
                 _prefs.StatusMode, v => _prefs.StatusMode = v, padY: 7)));
