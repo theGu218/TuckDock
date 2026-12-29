@@ -42,24 +42,6 @@ internal sealed class DockAvoidance
         return System.Math.Max(fast, slow);
     }
 
-    /// <summary>根据栏位锚定在屏幕顶部还是底部，计算全局鼠标是否触发边缘呼出或悬停保持。</summary>
-    internal static (bool Edge, bool Over) PointerContact(
-        bool topAnchored, int px, int py, AreaRect area, int screenWidth, int screenHeight,
-        int edgePixels, double dx, double dy)
-    {
-        if (topAnchored)
-        {
-            bool inX = px >= 0 && px < screenWidth;
-            bool topEdge = inX && py >= 0 && py < edgePixels;
-            bool topOver = inX && py >= 0 && py < area.Bottom + 16 * dy;
-            return (topEdge, topOver);
-        }
-        bool near = px >= area.Left - 10 * dx && px < area.Right + 10 * dx && px >= 0 && px < screenWidth;
-        bool bottomEdge = near && py >= screenHeight - edgePixels && py < screenHeight;
-        bool bottomOver = near && py >= area.Top - 20 * dy && py < screenHeight;
-        return (bottomEdge, bottomOver);
-    }
-
     internal bool Show(long now, bool expanded, bool edge, bool over, bool busy,
         bool shouldHide, bool fullScreen, int delay, int dwell = 150)
     {

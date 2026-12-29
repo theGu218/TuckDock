@@ -22,8 +22,6 @@ public class AutoHideController : IDisposable
 
     public int IdleHideMs { get; set; } = 60_000;
     public bool RightAligned { get; set; }
-    /// <summary>是否锚定在屏幕最顶部全宽展开（顶部状态栏模式）。</summary>
-    public bool TopAnchored { get; set; }
     /// <summary>主栏右侧为状态区预留的避让宽度（逻辑像素）。居中放不下时主栏向左让位。</summary>
     internal double RightReserved { get; set; }
     public bool AboveTaskbar { get; set; }
@@ -119,8 +117,7 @@ public class AutoHideController : IDisposable
         var fade = new DoubleAnimation(entering ? 0 : _window.Opacity, entering ? _window.Opacity : 0, duration)
             { FillBehavior = FillBehavior.Stop };
         if (!entering) fade.Completed += (_, _) => { if (!_expanded && !_disposed) _window.Hide(); };
-        double slideOffset = TopAnchored ? -8 : 8;
-        var slide = new DoubleAnimation(_window.Top + (entering ? slideOffset : 0), _window.Top + (entering ? 0 : slideOffset), duration)
+        var slide = new DoubleAnimation(_window.Top + (entering ? 8 : 0), _window.Top + (entering ? 0 : 8), duration)
             { EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }, FillBehavior = FillBehavior.Stop };
         if (effect != 2) _window.BeginAnimation(Window.TopProperty, slide);
         _window.BeginAnimation(Window.OpacityProperty, fade);
@@ -130,13 +127,6 @@ public class AutoHideController : IDisposable
     {
         _window.UpdateLayout();
         var screen = ScreenSizeDips();
-        if (TopAnchored)
-        {
-            _window.Left = 0;
-            _window.Top = 0;
-            if (Math.Abs(_window.Width - screen.Width) > 0.5) _window.Width = screen.Width;
-            return;
-        }
         var inset = (_window.Content as FrameworkElement)?.Margin.Bottom ?? 0;
         if (RightAligned)
         {
@@ -175,8 +165,9 @@ public class AutoHideController : IDisposable
             return;
         }
 
-        var (edge, over) = DockAvoidance.PointerContact(
-            TopAnchored, p.X, p.Y, area, width, height, Preferences?.EdgePixels ?? 2, dx, dy);
+        bool near = p.X >= area.Left - 10 * dx && p.X < area.Right + 10 * dx && p.X >= 0 && p.X < width;
+        bool edge = near && p.Y >= height - (Preferences?.EdgePixels ?? 2) && p.Y < height;
+        bool over = near && p.Y >= area.Top - 20 * dy && p.Y < height;
         if (!over && !edge) OnPointerOutside?.Invoke();
         var (maximized, ordinary, any, full) = AppWindow.Coverage(now, area, width, height);
         UpdateOverlap(Preferences?.WindowBackdrop == true && (maximized || ordinary));

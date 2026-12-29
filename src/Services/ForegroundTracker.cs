@@ -18,14 +18,12 @@ internal sealed class ForegroundTracker : IDisposable
     private readonly IntPtr _winHook;
     internal readonly WindowHistory History = new();
     internal event Action? WindowsChanged;
-    internal event Action<IntPtr>? ForegroundChanged;
 
     internal ForegroundTracker()
     {
         const uint skipOwnProcess = 2;
         _fgCallback = (_, kind, window, obj, child, _, _) => {
             History.Visit(window);
-            ForegroundChanged?.Invoke(window);
             if (WindowSyncPolicy.ShouldNotifyWindowEvent(kind, window, obj, child, false, false))
                 WindowsChanged?.Invoke();
         };

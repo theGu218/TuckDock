@@ -119,7 +119,6 @@ public partial class DockWindow : Window
             {
                 _foreground = new ForegroundTracker();
                 _foreground.WindowsChanged += ScheduleWindowSync;
-                _foreground.ForegroundChanged += OnForegroundWindowChanged;
             }
             RenderDock();
             if (!_preview) { Tick(); _motion.Play(Settings, true); _sync.Start(); }
@@ -141,11 +140,7 @@ public partial class DockWindow : Window
             ClosePreview();
             _transitions.FinishImmediately();
             _windowDebounce.Stop();
-            if (_foreground != null)
-            {
-                _foreground.WindowsChanged -= ScheduleWindowSync;
-                _foreground.ForegroundChanged -= OnForegroundWindowChanged;
-            }
+            if (_foreground != null) _foreground.WindowsChanged -= ScheduleWindowSync;
             _foreground?.Dispose();
             if (!_preview) Microsoft.Win32.SystemEvents.UserPreferenceChanged -= ThemeChanged;
             StopDesktopWatch();
@@ -237,13 +232,10 @@ public partial class DockWindow : Window
     internal (int Alpha, bool Glass, bool Enhanced) EffectiveBackdrop(bool overWindow) =>
         AppSettings.ResolveBackdrop(Settings.Alpha, Settings.Glass, Settings.WindowBackdrop, overWindow);
 
-    internal void ApplyGlass(Window target, bool overWindow) =>
-        ApplyGlass(target, overWindow, null);
-
-    internal void ApplyGlass(Window target, bool overWindow, int? radiusOverride)
+    internal void ApplyGlass(Window target, bool overWindow)
     {
         var (alpha, glass, _) = EffectiveBackdrop(overWindow);
-        ShellActions.Glass(target, Settings, alpha, glass, radiusOverride);
+        ShellActions.Glass(target, Settings, alpha, glass);
     }
 
     internal void StyleFrame(Border frame, bool overWindow = false, bool resetMargin = true)

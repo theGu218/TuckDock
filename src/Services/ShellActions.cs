@@ -30,20 +30,6 @@ internal static class ShellActions
     [DllImport("user32.dll")] private static extern uint MapVirtualKey(uint code, uint mapType);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr FindWindow(string cls, string? title);
     [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam);
-    [DllImport("user32.dll")] internal static extern bool LockWorkStation();
-
-    internal static void PowerCommand(bool restart)
-    {
-        try
-        {
-            Process.Start(new ProcessStartInfo("shutdown.exe", restart ? "/r /t 0" : "/s /t 0")
-            {
-                UseShellExecute = false,
-                CreateNoWindow = true,
-            });
-        }
-        catch (Exception ex) { LogService.Warn($"无法执行电源操作：{ex.Message}"); }
-    }
 
     internal static bool Keys(params ushort[] keys)
     {
@@ -78,25 +64,20 @@ internal static class ShellActions
     [DllImport("gdi32.dll")] private static extern bool DeleteObject(IntPtr handle);
 
     internal static void Glass(Window window, AppSettings settings) =>
-        Glass(window, settings, settings.Alpha, settings.Glass, null);
+        Glass(window, settings, settings.Alpha, settings.Glass);
 
-    internal static void Glass(Window window, AppSettings settings, int effectiveAlpha, bool effectiveGlass) =>
-        Glass(window, settings, effectiveAlpha, effectiveGlass, null);
-
-    internal static void Glass(Window window, AppSettings settings, int effectiveAlpha, bool effectiveGlass, int? radiusOverride)
+    internal static void Glass(Window window, AppSettings settings, int effectiveAlpha, bool effectiveGlass)
     {
         if (PresentationSource.FromVisual(window)?.CompositionTarget is not { } target || window.ActualWidth == 0) return;
         double dpi = target.TransformToDevice.M11;
-        int radius = radiusOverride ?? settings.Radius;
-        int diameter = radius <= 0 ? 0 : (int)(radius * 2 * dpi);
+        int diameter = (int)(settings.Radius * 2 * dpi);
         var blur = new Blur { Flags = 1 };
         if (effectiveGlass && effectiveAlpha > 0)
         {
             int inset = (int)Math.Round(((FrameworkElement)window.Content).Margin.Left * dpi);
             int top = (int)Math.Round(((FrameworkElement)window.Content).Margin.Top * dpi);
-            int bottomInset = (int)Math.Round(((FrameworkElement)window.Content).Margin.Bottom * dpi);
             blur.Region = CreateRoundRectRgn(inset, top, (int)(window.ActualWidth * dpi) - inset + 1,
-                (int)(window.ActualHeight * dpi) - bottomInset + 1, diameter, diameter);
+                (int)(window.ActualHeight * dpi) - inset + 1, diameter, diameter);
             if (blur.Region != IntPtr.Zero) { blur.Enable = 1; blur.Flags = 3; }
         }
         try { DwmEnableBlurBehindWindow(new WindowInteropHelper(window).Handle, ref blur); }
@@ -174,54 +155,6 @@ internal sealed class AppWindow
 
     private static readonly int Self = Process.GetCurrentProcess().Id;
     private static readonly int SelfIntegrity = ReadIntegrityRid(GetCurrentProcess());
-    private static readonly Dictionary<string, string?> DescriptionCache = new(StringComparer.OrdinalIgnoreCase);
-
-    /// <summary>解析给定前台窗口句柄对应的友好应用名（供顶部状态栏左侧显示，带进程说明缓存避免重复磁盘读取）。</summary>
-    internal static string DescribeForegroundApp(IntPtr hwnd, string language)
-    {
-        if (hwnd == IntPtr.Zero)
-            return WindowSyncPolicy.FormatForegroundAppLabel(null, null, null, null, language);
-        var cls = new StringBuilder(128);
-        GetClassName(hwnd, cls, cls.Capacity);
-        var title = new StringBuilder(256);
-        GetWindowText(hwnd, title, title.Capacity);
-        string className = cls.ToString();
-        string titleText = title.ToString();
-        if (className is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd" || titleText == "Program Manager")
-            return WindowSyncPolicy.FormatForegroundAppLabel(className, titleText, null, null, language);
-
-        GetWindowThreadProcessId(hwnd, out int pid);
-        if (pid == Self) return "TuckDock";
-        string? exePath = null;
-        if (pid > 0)
-        {
-            IntPtr p = OpenProcess(0x1000, false, pid);
-            if (p != IntPtr.Zero)
-            {
-                try
-                {
-                    var sb = new StringBuilder(1024);
-                    int size = sb.Capacity;
-                    if (QueryFullProcessImageName(p, 0, sb, ref size)) exePath = sb.ToString();
-                }
-                finally { CloseHandle(p); }
-            }
-        }
-        string? desc = null;
-        if (!string.IsNullOrEmpty(exePath))
-        {
-            lock (DescriptionCache)
-            {
-                if (!DescriptionCache.TryGetValue(exePath!, out desc))
-                {
-                    try { desc = FileVersionInfo.GetVersionInfo(exePath!).FileDescription; }
-                    catch { desc = null; }
-                    DescriptionCache[exePath!] = desc;
-                }
-            }
-        }
-        return WindowSyncPolicy.FormatForegroundAppLabel(className, titleText, desc, exePath, language);
-    }
 
     private static Dictionary<int, int> SnapshotParents()
     {

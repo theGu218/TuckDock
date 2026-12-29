@@ -957,8 +957,6 @@ internal static class TestRunner
         Run("v1.4.0 WindowSync_EventFilterAndStrategy1", WindowSyncEventFilterAndStrategy1);
         Run("v1.4.0 DockTransition_SlotWidthAndCurves", DockTransitionSlotWidthAndCurves);
         Run("v1.4.1 RunningOrder_StableAppendAndReopen", RunningOrderStableAppendAndReopen);
-        Run("v1.5.0 TopBar_SettingsAndPointerContact", TopBarSettingsAndPointerContact);
-        Run("v1.5.0 TopBar_ClockAndForegroundLabel", TopBarClockAndForegroundLabel);
 
         Console.WriteLine();
         Console.WriteLine($"PASSED: {_passed}  FAILED: {_failed}");
@@ -2707,64 +2705,5 @@ internal static class TestRunner
         Assert(string.Join("|", order) == @"C:\A.exe|C:\C.exe", "关闭中间应用后剩余顺序稳定");
         order = WindowSyncPolicy.StabilizeRunningOrder(order, new[] { @"C:\B.exe", @"C:\C.exe", @"C:\A.exe" });
         Assert(string.Join("|", order) == @"C:\A.exe|C:\C.exe|C:\B.exe", "重新打开的应用应追加到末尾");
-    }
-
-    private static void TopBarSettingsAndPointerContact()
-    {
-        string dir = NewTempDir();
-        try
-        {
-            var prefs = new AppSettings(dir);
-            Assert(prefs.StatusStyle == 0, "StatusStyle 默认必须为 0（右下角悬浮）");
-            prefs.StatusStyle = 1;
-            prefs.Save();
-            var reloaded = new AppSettings(dir);
-            reloaded.Load();
-            Assert(reloaded.StatusStyle == 1, "StatusStyle=1 应正确持久化并读回");
-
-            // 越界值应被钳制到合法范围
-            File.WriteAllText(prefs.FilePath, "SettingsVersion=1\nStatusStyle=99\nSettingsEnd=1\n");
-            var clamped = new AppSettings(dir);
-            clamped.Load();
-            Assert(clamped.StatusStyle == 1, "StatusStyle 越界值应钳制在 1");
-
-            // 顶边与底边指针接触判定
-            var topArea = new AreaRect(0, 0, 2560, 39);
-            var (tEdge, tOver) = DockAvoidance.PointerContact(true, 800, 1, topArea, 2560, 1440, 2, 1.5, 1.5);
-            Assert(tEdge && tOver, "鼠标触碰屏幕最顶边 2px 内应触发顶栏呼出");
-            var (tEdge2, tOver2) = DockAvoidance.PointerContact(true, 800, 30, topArea, 2560, 1440, 2, 1.5, 1.5);
-            Assert(!tEdge2 && tOver2, "鼠标停留在顶栏内部应保持悬停但不再算触边");
-            var (tEdge3, tOver3) = DockAvoidance.PointerContact(true, 800, 200, topArea, 2560, 1440, 2, 1.5, 1.5);
-            Assert(!tEdge3 && !tOver3, "鼠标移出顶栏区域下方后应脱离悬停");
-
-            var bottomArea = new AreaRect(2200, 1360, 2545, 1430);
-            var (bEdge, bOver) = DockAvoidance.PointerContact(false, 2300, 1439, bottomArea, 2560, 1440, 2, 1.5, 1.5);
-            Assert(bEdge && bOver, "底边模式在右下角触底仍正常触发");
-            var (bEdgeOut, bOverOut) = DockAvoidance.PointerContact(false, 2300, 1, bottomArea, 2560, 1440, 2, 1.5, 1.5);
-            Assert(!bEdgeOut && !bOverOut, "底边模式触顶不应误触发");
-        }
-        finally { Cleanup(dir); }
-    }
-
-    private static void TopBarClockAndForegroundLabel()
-    {
-        var t = new DateTime(2026, 12, 29, 11, 28, 0); // 周二 Tuesday
-        Assert(WindowSyncPolicy.FormatStatusClock(t, topBar: false, "zh-CN") == "11:28\n12/29",
-            "右下角状态区时钟应保持双行 HH:mm\\nMM/dd");
-        Assert(WindowSyncPolicy.FormatStatusClock(t, topBar: true, "zh-CN") == "12/29 周二 11:28",
-            "顶部状态栏中文时钟应为单行紧凑 MM/dd 周X HH:mm");
-        Assert(WindowSyncPolicy.FormatStatusClock(t, topBar: true, "en-US") == "12/29 Tue 11:28",
-            "顶部状态栏英文时钟应为单行紧凑 MM/dd ddd HH:mm");
-
-        Assert(WindowSyncPolicy.FormatForegroundAppLabel("Progman", "Program Manager", null, @"C:\Windows\explorer.exe", "zh-CN") == "桌面",
-            "桌面类窗口应显示为“桌面”");
-        Assert(WindowSyncPolicy.FormatForegroundAppLabel("WorkerW", "", null, @"C:\Windows\explorer.exe", "en-US") == "Desktop",
-            "英文桌面应显示为 Desktop");
-        Assert(WindowSyncPolicy.FormatForegroundAppLabel("CabinetWClass", "下载", "Windows Explorer", @"C:\Windows\explorer.exe", "zh-CN") == "文件资源管理器",
-            "资源管理器文件夹窗口应显示为“文件资源管理器”");
-        Assert(WindowSyncPolicy.FormatForegroundAppLabel("Chrome_WidgetWin_1", "GitHub - Chrome", "Google Chrome", @"C:\Program Files\Google\Chrome\chrome.exe", "zh-CN") == "Google Chrome",
-            "普通应用优先显示文件友好描述");
-        Assert(WindowSyncPolicy.FormatForegroundAppLabel("SomeClass", "Demo", "Application", @"D:\Tools\MyApp.exe", "zh-CN") == "MyApp",
-            "泛型描述 Application 应回退到进程文件名");
     }
 }
