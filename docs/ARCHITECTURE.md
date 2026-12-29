@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | 双击启动、单实例、正常退出 | [Program.cs](../src/Program.cs) | [AppHost.cs](../src/AppHost.cs) 创建窗口、托盘并处理启动恢复 |
 | 主栏布局与状态区 | [DockWindow.cs](../src/Views/DockWindow.cs) | [DockPanel.cs](../src/Views/DockPanel.cs) 排列入口，[StatusWindow.cs](../src/Views/StatusWindow.cs) 管理状态区 |
-| 应用中心（双页签） | [AppCenterWindow.cs](../src/Views/AppCenterWindow.cs) | [AppCatalog](../src/Models/AppCatalog.cs) 管理清单、跨源目标去重与搜索，[ProgramShortcuts](../src/Services/ProgramShortcuts.cs) 扫描开始菜单、过滤杂项与大类聚合，[DockWindow.Catalog](../src/Views/DockWindow.Catalog.cs) 对接主栏 |
+| 应用中心（双页签） | [AppCenterWindow.cs](../src/Views/AppCenterWindow.cs) | [AppCatalog](../src/Models/AppCatalog.cs) 管理清单、跨源目标去重与搜索，[ProgramShortcuts](../src/Services/ProgramShortcuts.cs) 扫描开始菜单、过滤杂项与大类聚合，[DockWindow.Pins.cs](../src/Views/DockWindow.Pins.cs) 对接主栏 |
 | 自动收纳与左移让位 | [DockLayout.cs](../src/Services/DockLayout.cs) | [ArrangeApps](../src/Views/DockWindow.System.cs) 按优先级挑选留存项并渲染 2×2 叠放图标 `+N`，[AutoHideController](../src/Views/AutoHideController.cs) 计算居中/左移位置 |
 | 多窗口预览与事件监听 | [DockWindow.Preview.cs](../src/Views/DockWindow.Preview.cs) | [ForegroundTracker](../src/Services/ForegroundTracker.cs) 监听前台与顶层窗口事件，[WindowHistory](../src/Services/WindowHistory.cs) 负责选择与悬停同步策略，[WindowPreview](../src/Views/WindowPreview.cs) 管理卡片与 [DWM 注册](../src/Services/WindowThumbnail.cs) |
 | 悬停、收放、过渡动效与避让 | [HoverMotion.cs](../src/Views/HoverMotion.cs) | [DockMotion.cs](../src/Views/DockMotion.cs)、[DockTileTransition.cs](../src/Views/DockTileTransition.cs)、[AutoHideController.cs](../src/Views/AutoHideController.cs) 与 [DockAvoidance.cs](../src/Services/DockAvoidance.cs) |
@@ -17,7 +17,7 @@
 | 设置窗口与卡片皮肤 | [SettingsWindow.cs](../src/Views/SettingsWindow.cs) | [SettingsTheme.cs](../src/Views/SettingsTheme.cs) 集中手写开关/卡片/滑块/按钮样式，[SettingsWindow.Apps.cs](../src/Views/SettingsWindow.Apps.cs) 管理应用页 |
 | 文件夹与点外收起 | [FolderWindow.cs](../src/Views/FolderWindow.cs) | [OutsideClickMonitor.cs](../src/Views/OutsideClickMonitor.cs) 监听鼠标，[FolderClick.cs](../src/Services/FolderClick.cs) 判断按下和松开位置 |
 | 图标与搜索 | [IconService.cs](../src/Services/IconService.cs) | [ShortcutResolver.cs](../src/Services/ShortcutResolver.cs) 解析 `.lnk`/`.url`/Steam 兜底，[IconNormalizer.cs](../src/Services/IconNormalizer.cs) 归一化，[DesktopSearchService.cs](../src/Services/DesktopSearchService.cs) 负责桌面 Office 搜索 |
-| 桌面、任务栏与原生托盘 | [VisibilityController.cs](../src/Services/VisibilityController.cs) | [TaskbarWorkArea.cs](../src/Services/TaskbarWorkArea.cs) 处理工作区，[NativeTray.cs](../src/Services/NativeTray.cs) 按任务栏句柄缓存并触发原生托盘 |
+| 桌面、任务栏与原生托盘 | [VisibilityController.cs](../src/Services/VisibilityController.cs) | [TaskbarWorkArea.cs](../src/Services/TaskbarWorkArea.cs) 处理工作区，[NativeTray.cs](../src/Services/NativeTray.cs) 按任务栏句柄缓存并触发原生托盘，[NativeMethods.cs](../src/Services/NativeMethods.cs) 集中声明跨模块 Win32 API |
 
 ## 两类配置与恢复标记
 

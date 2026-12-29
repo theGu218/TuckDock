@@ -1,5 +1,17 @@
 # 验证记录
 
+## 2026-12-29 · v1.4.2 补丁验证（核心源码轻量化精简与结构重构，净减 873 行、67 → 61 文件）
+
+- **原子提交 1（统一跨文件 Win32 声明与重复系统工具）**：`aa35e8c` — [CI Run 52446197279](https://github.com/theGu218/TuckDock/actions/runs/52446197279) `success`
+  - 单测 `143/143`、`probe/preview.ps1` `95/95`、`probe/windows.ps1` `15/15`、`probe/visibility.ps1` PASS、`probe/catalog.ps1` `25/25` PASS。
+- **原子提交 2（清理 5 个零调用死方法并合并 7 个超碎小文件）**：`0272cf5` — [CI Run 52447203358](https://github.com/theGu218/TuckDock/actions/runs/52447203358) `success`
+  - 单测 `143/143`、`probe/preview.ps1` `95/95`、`probe/catalog.ps1` `25/25`、`probe/visibility.ps1` PASS、`probe/settings.ps1` `10/10` PASS。
+- **原子提交 3（`AppSettings.cs` 布尔与数值配置读写表驱动化）**：`2f1f63e` — [CI Run 52447654327](https://github.com/theGu218/TuckDock/actions/runs/52447654327) `success`
+  - 单测 `143/143`、`probe/settings.ps1` `10/10`、`probe/settings-modal.ps1` `15/15` (`MODAL OK`)、`probe/preview.ps1` `95/95` PASS。
+- **原子提交 4（共用浅色主题工厂精简应用中心与设置页 UI 样板）**：`b1168b2` — [CI Run 52469835924](https://github.com/theGu218/TuckDock/actions/runs/52469835924) `success`
+  - 单元测试：**`PASSED: 143  FAILED: 0`**；
+  - UI 回归探针：`probe/preview.ps1` **95/95**、`probe/catalog.ps1` **25/25**、`probe/windows.ps1` **15/15**、`probe/settings-modal.ps1` **15/15**、`probe/settings.ps1` **10/10**、`probe/keyclick.ps1` **5/5** 全通过；实机渲染设置页与应用中心截图目视核对无视觉变形。
+
 ## 2026-12-27 · v1.4.1 补丁验证（修复入场槽位未触发父容器重排导致的重叠裁切 + 临时运行区稳定顺序）
 
 - **原子提交 1（`SlotFactor` 父容器重排修复 + 入场并发与隐藏收尾加固）**：`4560ac5` — [CI Run 52066286191](https://github.com/theGu218/TuckDock/actions/runs/52066286191) `success`
