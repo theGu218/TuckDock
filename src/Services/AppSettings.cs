@@ -125,6 +125,8 @@ public class AppSettings
     internal bool KeepFolder { get; set; } = true;
     internal bool KeepDrag { get; set; } = true;
     internal int StatusMode { get; set; } = 0;
+    /// <summary>状态区风格：0 右下角悬浮（默认）；1 顶部状态栏。</summary>
+    internal int StatusStyle { get; set; } = 0;
 
     internal int Direction { get; set; } = 2;
     internal int RevealEffect { get; set; } = 0;
@@ -264,6 +266,7 @@ public class AppSettings
                 case "KeepFolder" when flag: KeepFolder = value == "1"; break;
                 case "KeepDrag" when flag: KeepDrag = value == "1"; break;
                 case "StatusMode" when int.TryParse(value, out int nStatusMode): hasStatusMode = true; StatusMode = Limit(nStatusMode, 0, 2); break;
+                case "StatusStyle" when int.TryParse(value, out int nStatusStyle): StatusStyle = Limit(nStatusStyle, 0, 1); break;
                 case "Direction" when int.TryParse(value, out int nDirection): Direction = Limit(nDirection, 0, 2); break;
                 case "RevealEffect" when int.TryParse(value, out int nRevealEffect): RevealEffect = Limit(nRevealEffect, 0, 3); break;
                 case "HideEffect" when int.TryParse(value, out int nHideEffect): HideEffect = Limit(nHideEffect, 0, 3); break;
@@ -424,6 +427,7 @@ public class AppSettings
             sb.AppendLine("KeepFolder=" + (KeepFolder ? "1" : "0"));
             sb.AppendLine("KeepDrag=" + (KeepDrag ? "1" : "0"));
             sb.AppendLine("StatusMode=" + StatusMode);
+            sb.AppendLine("StatusStyle=" + StatusStyle);
             sb.AppendLine("Direction=" + Direction);
             sb.AppendLine("RevealEffect=" + RevealEffect);
             sb.AppendLine("HideEffect=" + HideEffect);

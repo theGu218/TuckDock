@@ -957,6 +957,7 @@ internal static class TestRunner
         Run("v1.4.0 WindowSync_EventFilterAndStrategy1", WindowSyncEventFilterAndStrategy1);
         Run("v1.4.0 DockTransition_SlotWidthAndCurves", DockTransitionSlotWidthAndCurves);
         Run("v1.4.1 RunningOrder_StableAppendAndReopen", RunningOrderStableAppendAndReopen);
+        Run("v1.5.0 TopBar_SettingsAndPointerContact", TopBarSettingsAndPointerContact);
 
         Console.WriteLine();
         Console.WriteLine($"PASSED: {_passed}  FAILED: {_failed}");
@@ -2705,5 +2706,42 @@ internal static class TestRunner
         Assert(string.Join("|", order) == @"C:\A.exe|C:\C.exe", "关闭中间应用后剩余顺序稳定");
         order = WindowSyncPolicy.StabilizeRunningOrder(order, new[] { @"C:\B.exe", @"C:\C.exe", @"C:\A.exe" });
         Assert(string.Join("|", order) == @"C:\A.exe|C:\C.exe|C:\B.exe", "重新打开的应用应追加到末尾");
+    }
+
+    private static void TopBarSettingsAndPointerContact()
+    {
+        string dir = NewTempDir();
+        try
+        {
+            var prefs = new AppSettings(dir);
+            Assert(prefs.StatusStyle == 0, "StatusStyle 默认必须为 0（右下角悬浮）");
+            prefs.StatusStyle = 1;
+            prefs.Save();
+            var reloaded = new AppSettings(dir);
+            reloaded.Load();
+            Assert(reloaded.StatusStyle == 1, "StatusStyle=1 应正确持久化并读回");
+
+            // 越界值应被钳制到合法范围
+            File.WriteAllText(prefs.FilePath, "SettingsVersion=1\nStatusStyle=99\nSettingsEnd=1\n");
+            var clamped = new AppSettings(dir);
+            clamped.Load();
+            Assert(clamped.StatusStyle == 1, "StatusStyle 越界值应钳制在 1");
+
+            // 顶边与底边指针接触判定
+            var topArea = new AreaRect(0, 0, 2560, 39);
+            var (tEdge, tOver) = DockAvoidance.PointerContact(true, 800, 1, topArea, 2560, 1440, 2, 1.5, 1.5);
+            Assert(tEdge && tOver, "鼠标触碰屏幕最顶边 2px 内应触发顶栏呼出");
+            var (tEdge2, tOver2) = DockAvoidance.PointerContact(true, 800, 30, topArea, 2560, 1440, 2, 1.5, 1.5);
+            Assert(!tEdge2 && tOver2, "鼠标停留在顶栏内部应保持悬停但不再算触边");
+            var (tEdge3, tOver3) = DockAvoidance.PointerContact(true, 800, 200, topArea, 2560, 1440, 2, 1.5, 1.5);
+            Assert(!tEdge3 && !tOver3, "鼠标移出顶栏区域下方后应脱离悬停");
+
+            var bottomArea = new AreaRect(2200, 1360, 2545, 1430);
+            var (bEdge, bOver) = DockAvoidance.PointerContact(false, 2300, 1439, bottomArea, 2560, 1440, 2, 1.5, 1.5);
+            Assert(bEdge && bOver, "底边模式在右下角触底仍正常触发");
+            var (bEdgeOut, bOverOut) = DockAvoidance.PointerContact(false, 2300, 1, bottomArea, 2560, 1440, 2, 1.5, 1.5);
+            Assert(!bEdgeOut && !bOverOut, "底边模式触顶不应误触发");
+        }
+        finally { Cleanup(dir); }
     }
 }

@@ -64,20 +64,25 @@ internal static class ShellActions
     [DllImport("gdi32.dll")] private static extern bool DeleteObject(IntPtr handle);
 
     internal static void Glass(Window window, AppSettings settings) =>
-        Glass(window, settings, settings.Alpha, settings.Glass);
+        Glass(window, settings, settings.Alpha, settings.Glass, null);
 
-    internal static void Glass(Window window, AppSettings settings, int effectiveAlpha, bool effectiveGlass)
+    internal static void Glass(Window window, AppSettings settings, int effectiveAlpha, bool effectiveGlass) =>
+        Glass(window, settings, effectiveAlpha, effectiveGlass, null);
+
+    internal static void Glass(Window window, AppSettings settings, int effectiveAlpha, bool effectiveGlass, int? radiusOverride)
     {
         if (PresentationSource.FromVisual(window)?.CompositionTarget is not { } target || window.ActualWidth == 0) return;
         double dpi = target.TransformToDevice.M11;
-        int diameter = (int)(settings.Radius * 2 * dpi);
+        int radius = radiusOverride ?? settings.Radius;
+        int diameter = radius <= 0 ? 0 : (int)(radius * 2 * dpi);
         var blur = new Blur { Flags = 1 };
         if (effectiveGlass && effectiveAlpha > 0)
         {
             int inset = (int)Math.Round(((FrameworkElement)window.Content).Margin.Left * dpi);
             int top = (int)Math.Round(((FrameworkElement)window.Content).Margin.Top * dpi);
+            int bottomInset = (int)Math.Round(((FrameworkElement)window.Content).Margin.Bottom * dpi);
             blur.Region = CreateRoundRectRgn(inset, top, (int)(window.ActualWidth * dpi) - inset + 1,
-                (int)(window.ActualHeight * dpi) - inset + 1, diameter, diameter);
+                (int)(window.ActualHeight * dpi) - bottomInset + 1, diameter, diameter);
             if (blur.Region != IntPtr.Zero) { blur.Enable = 1; blur.Flags = 3; }
         }
         try { DwmEnableBlurBehindWindow(new WindowInteropHelper(window).Handle, ref blur); }
