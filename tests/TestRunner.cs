@@ -958,6 +958,7 @@ internal static class TestRunner
         Run("v1.4.0 DockTransition_SlotWidthAndCurves", DockTransitionSlotWidthAndCurves);
         Run("v1.4.1 RunningOrder_StableAppendAndReopen", RunningOrderStableAppendAndReopen);
         Run("v1.5.0 TopBar_SettingsAndPointerContact", TopBarSettingsAndPointerContact);
+        Run("v1.5.0 TopBar_ClockAndForegroundLabel", TopBarClockAndForegroundLabel);
 
         Console.WriteLine();
         Console.WriteLine($"PASSED: {_passed}  FAILED: {_failed}");
@@ -2743,5 +2744,27 @@ internal static class TestRunner
             Assert(!bEdgeOut && !bOverOut, "底边模式触顶不应误触发");
         }
         finally { Cleanup(dir); }
+    }
+
+    private static void TopBarClockAndForegroundLabel()
+    {
+        var t = new DateTime(2026, 12, 29, 11, 28, 0); // 周二 Tuesday
+        Assert(WindowSyncPolicy.FormatStatusClock(t, topBar: false, "zh-CN") == "11:28\n12/29",
+            "右下角状态区时钟应保持双行 HH:mm\\nMM/dd");
+        Assert(WindowSyncPolicy.FormatStatusClock(t, topBar: true, "zh-CN") == "12/29 周二 11:28",
+            "顶部状态栏中文时钟应为单行紧凑 MM/dd 周X HH:mm");
+        Assert(WindowSyncPolicy.FormatStatusClock(t, topBar: true, "en-US") == "12/29 Tue 11:28",
+            "顶部状态栏英文时钟应为单行紧凑 MM/dd ddd HH:mm");
+
+        Assert(WindowSyncPolicy.FormatForegroundAppLabel("Progman", "Program Manager", null, @"C:\Windows\explorer.exe", "zh-CN") == "桌面",
+            "桌面类窗口应显示为“桌面”");
+        Assert(WindowSyncPolicy.FormatForegroundAppLabel("WorkerW", "", null, @"C:\Windows\explorer.exe", "en-US") == "Desktop",
+            "英文桌面应显示为 Desktop");
+        Assert(WindowSyncPolicy.FormatForegroundAppLabel("CabinetWClass", "下载", "Windows Explorer", @"C:\Windows\explorer.exe", "zh-CN") == "文件资源管理器",
+            "资源管理器文件夹窗口应显示为“文件资源管理器”");
+        Assert(WindowSyncPolicy.FormatForegroundAppLabel("Chrome_WidgetWin_1", "GitHub - Chrome", "Google Chrome", @"C:\Program Files\Google\Chrome\chrome.exe", "zh-CN") == "Google Chrome",
+            "普通应用优先显示文件友好描述");
+        Assert(WindowSyncPolicy.FormatForegroundAppLabel("SomeClass", "Demo", "Application", @"D:\Tools\MyApp.exe", "zh-CN") == "MyApp",
+            "泛型描述 Application 应回退到进程文件名");
     }
 }

@@ -84,4 +84,44 @@ internal static class WindowSyncPolicy
         }
         return result;
     }
+
+    private static readonly string[] WeekdaysZh = { "周日", "周一", "周二", "周三", "周四", "周五", "周六" };
+    private static readonly string[] WeekdaysEn = { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" };
+
+    /// <summary>格式化状态区时钟：右下角胶囊采用双行（时分/月日），顶栏采用单行紧凑格式（月日 星期 时分）。</summary>
+    internal static string FormatStatusClock(DateTime now, bool topBar, string language)
+    {
+        if (!topBar) return now.ToString("HH:mm") + "\n" + now.ToString("MM/dd");
+        int day = (int)now.DayOfWeek;
+        string week = language == "en-US" ? WeekdaysEn[day] : WeekdaysZh[day];
+        return $"{now:MM/dd} {week} {now:HH:mm}";
+    }
+
+    /// <summary>将前台窗口信息归一化为顶部状态栏左侧显示的应用名。</summary>
+    internal static string FormatForegroundAppLabel(
+        string? className, string? windowTitle, string? fileDescription, string? exePath, string language)
+    {
+        bool en = language == "en-US";
+        string desktop = en ? "Desktop" : "桌面";
+        if (string.Equals(className, "Progman", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(className, "WorkerW", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(className, "Shell_TrayWnd", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(className, "Shell_SecondaryTrayWnd", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(windowTitle, "Program Manager", StringComparison.OrdinalIgnoreCase))
+            return desktop;
+
+        string exeName = string.IsNullOrWhiteSpace(exePath) ? "" : System.IO.Path.GetFileNameWithoutExtension(exePath);
+        if (string.Equals(exeName, "explorer", StringComparison.OrdinalIgnoreCase))
+            return en ? "File Explorer" : "文件资源管理器";
+
+        if (!string.IsNullOrWhiteSpace(fileDescription))
+        {
+            string desc = fileDescription!.Trim();
+            if (desc.Length > 0 && !desc.Equals("Application", StringComparison.OrdinalIgnoreCase))
+                return desc;
+        }
+        if (!string.IsNullOrWhiteSpace(exeName)) return exeName;
+        if (!string.IsNullOrWhiteSpace(windowTitle)) return windowTitle!.Trim();
+        return desktop;
+    }
 }

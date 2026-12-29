@@ -93,6 +93,8 @@ public partial class DockWindow
     private bool _pendingWindowSync;
     private long _allowHoverRefreshUntil;
 
+    private void OnForegroundWindowChanged(IntPtr hwnd) => _status?.UpdateActiveApp(hwnd);
+
     private void ScheduleWindowSync()
     {
         if (_preview || !IsLoaded || !Settings.Running) return;
@@ -519,7 +521,8 @@ public partial class DockWindow
 
     private double RightReservedWidth()
     {
-        if (!Settings.Status || _status == null || _status.ActualWidth <= 0) return 12;
+        // 顶部状态栏模式下右下角无独立状态区，主栏可充分利用整屏宽度居中显示。
+        if (!Settings.Status || Settings.StatusStyle == 1 || _status == null || _status.ActualWidth <= 0) return 12;
         double inset = (_status.Content as FrameworkElement)?.Margin.Right ?? 0;
         return Math.Max(12, _status.ActualWidth - inset * 2 + 10 + 16);
     }
