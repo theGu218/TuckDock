@@ -26,23 +26,30 @@ public partial class DockWindow
     private string _signature = "";
     private readonly Dictionary<string, (DateTime Stamp, string Path)> _links = new(StringComparer.OrdinalIgnoreCase);
     private readonly FlashTracker _flash = new();
+    private readonly Dictionary<IntPtr, long> _lastFlashHopMs = new();
 
     private static readonly SolidColorBrush AlertDotFill = Freeze(new SolidColorBrush(Color.FromRgb(0xFF, 0x6B, 0x2C)));
+    private static readonly SolidColorBrush AlertBadgeFill = Freeze(new SolidColorBrush(Color.FromRgb(0xFF, 0x3B, 0x1D)));
+    private static readonly SolidColorBrush AlertBackdropStroke = Freeze(new SolidColorBrush(Color.FromArgb(0xE6, 0xFF, 0xD4, 0xB0)));
+    private static readonly LinearGradientBrush AlertBackdropFill = Freeze(new LinearGradientBrush(
+        Color.FromArgb(0xD8, 0xFF, 0x7A, 0x2F),
+        Color.FromArgb(0xF0, 0xFF, 0x45, 0x1A),
+        90));
     private static readonly System.Windows.Media.Effects.DropShadowEffect AlertDotGlow = Freeze(
         new System.Windows.Media.Effects.DropShadowEffect
         {
-            Color = Color.FromRgb(0xFF, 0x6B, 0x2C),
-            BlurRadius = 8,
+            Color = Color.FromRgb(0xFF, 0x5A, 0x1F),
+            BlurRadius = 7,
             ShadowDepth = 0,
-            Opacity = 0.95,
+            Opacity = 0.9,
         });
-    private static readonly System.Windows.Media.Effects.DropShadowEffect AlertSurfaceGlow = Freeze(
+    private static readonly System.Windows.Media.Effects.DropShadowEffect AlertBackdropGlow = Freeze(
         new System.Windows.Media.Effects.DropShadowEffect
         {
-            Color = Color.FromRgb(0xFF, 0x7A, 0x33),
+            Color = Color.FromRgb(0xFF, 0x5A, 0x1F),
             BlurRadius = 14,
             ShadowDepth = 0,
-            Opacity = 0.72,
+            Opacity = 0.85,
         });
 
     private static T Freeze<T>(T value) where T : Freezable { value.Freeze(); return value; }
@@ -104,8 +111,78 @@ public partial class DockWindow
         if (hwnd == IntPtr.Zero) return;
         var win = _windows.FirstOrDefault(w => w.Handle == hwnd) ?? AppWindow.FromHandle(hwnd);
         if (win == null) return;
-        if (_flash.MarkFlashing(hwnd, AppWindow.ActiveForeground, win.Path, win.OwnerPath, win.Aumid))
+        bool isNew = _flash.MarkFlashing(hwnd, AppWindow.ActiveForeground, win.Path, win.OwnerPath, win.Aumid);
+        if (isNew)
+        {
             RefreshFlashVisuals();
+            TriggerFlashHop(hwnd, win);
+            return;
+        }
+        if (_flash.Contains(hwnd))
+            TriggerFlashHop(hwnd, win);
+    }
+
+    private void TriggerFlashHop(IntPtr hwnd, AppWindow win)
+    {
+        if (!AnimateTiles) return;
+        long now = _launchTime.ElapsedMilliseconds;
+        if (_lastFlashHopMs.TryGetValue(hwnd, out long prev) && now - prev < 2500) return;
+        _lastFlashHopMs[hwnd] = now;
+        for (int i = Math.Max(0, _panel.AfterTools); i < _panel.Children.Count; i++)
+        {
+            if (_panel.Children[i] is not Border tile || DockPanel.GetIsExiting(tile)) continue;
+            if (TileMatchesWindow(tile, win)) PlayTileHop(tile);
+        }
+    }
+
+    private bool TileMatchesWindow(Border tile, AppWindow win)
+    {
+        if (tile.Tag == _more)
+            return _overflowRunning.Any(r => win.Matches(r.Path)) ||
+                _overflowPins.Any(p => p.IsGroup
+                    ? (p.Children != null && DockTree.Leaves(p.Children).Any(leaf => win.Matches(AppPath(leaf))))
+                    : win.Matches(AppPath(p)));
+        if (tile.Tag is DockItem item)
+            return item.IsGroup
+                ? (item.Children != null && DockTree.Leaves(item.Children).Any(leaf => win.Matches(AppPath(leaf))))
+                : win.Matches(AppPath(item));
+        if (tile.Tag is string path)
+            return win.Matches(path);
+        return false;
+    }
+
+    private void HopAllFlashingTiles()
+    {
+        if (!AnimateTiles || _flash.Count == 0) return;
+        for (int i = Math.Max(0, _panel.AfterTools); i < _panel.Children.Count; i++)
+        {
+            if (_panel.Children[i] is not Border tile || DockPanel.GetIsExiting(tile)) continue;
+            bool flashing = tile.Tag == _more
+                ? OverflowHasFlashing()
+                : tile.Tag is DockItem item
+                    ? IsItemFlashing(item)
+                    : tile.Tag is string path && _flash.IsFlashingKey(path);
+            if (flashing) PlayTileHop(tile);
+        }
+    }
+
+    private static void PlayTileHop(Border tile)
+    {
+        if (tile.Child is not Decorator { Child: Grid { Name: "RunningIcon" } grid }) return;
+        if (grid.RenderTransform is not TranslateTransform move)
+        {
+            move = new TranslateTransform();
+            grid.RenderTransform = move;
+        }
+        var easeOut = new QuadraticEase { EasingMode = EasingMode.EaseOut };
+        var easeIn = new QuadraticEase { EasingMode = EasingMode.EaseIn };
+        var hop = new DoubleAnimationUsingKeyFrames { FillBehavior = FillBehavior.Stop };
+        hop.KeyFrames.Add(new LinearDoubleKeyFrame(0, KeyTime.FromTimeSpan(TimeSpan.Zero)));
+        hop.KeyFrames.Add(new EasingDoubleKeyFrame(-12, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(150)), easeOut));
+        hop.KeyFrames.Add(new EasingDoubleKeyFrame(0, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(310)), easeIn));
+        hop.KeyFrames.Add(new EasingDoubleKeyFrame(-6.5, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(440)), easeOut));
+        hop.KeyFrames.Add(new EasingDoubleKeyFrame(0, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(580)), easeIn));
+        move.BeginAnimation(TranslateTransform.YProperty, hop);
     }
 
     private void OnForegroundChangedForFlash(IntPtr hwnd)
@@ -147,6 +224,7 @@ public partial class DockWindow
 
     private void RefreshFlashVisuals()
     {
+        if (_flash.Count == 0 && _lastFlashHopMs.Count > 0) _lastFlashHopMs.Clear();
         if (!IsLoaded) return;
         bool animate = AnimateTiles;
         for (int i = Math.Max(0, _panel.AfterTools); i < _panel.Children.Count; i++)
@@ -350,9 +428,9 @@ public partial class DockWindow
 
         if (!showDot)
         {
-            if (ReferenceEquals(surface.Effect, AlertSurfaceGlow)) surface.Effect = null;
             if (existingGrid == null) return;
-            var dot = existingGrid.Children.OfType<Ellipse>().FirstOrDefault();
+            RemoveAlertOverlays(existingGrid);
+            var dot = FindRunningDot(existingGrid);
             if (dot != null && dot.Tag is "flash-anim" or "flash-static")
                 ResetDotToNormal(dot);
             if (!animate || dot == null)
@@ -396,13 +474,13 @@ public partial class DockWindow
         }
         else
         {
-            indicator = existingGrid.Children.OfType<Ellipse>().FirstOrDefault();
+            indicator = FindRunningDot(existingGrid);
             if (indicator == null) return;
         }
 
         if (flashing)
         {
-            if (surface.Effect == null) surface.Effect = AlertSurfaceGlow;
+            EnsureAlertOverlays(existingGrid, animate);
             indicator.Width = 7;
             indicator.Height = 7;
             indicator.Fill = AlertDotFill;
@@ -418,7 +496,7 @@ public partial class DockWindow
             return;
         }
 
-        if (ReferenceEquals(surface.Effect, AlertSurfaceGlow)) surface.Effect = null;
+        RemoveAlertOverlays(existingGrid);
         if (indicator.Tag is "flash-anim" or "flash-static")
         {
             ResetDotToNormal(indicator);
@@ -428,6 +506,112 @@ public partial class DockWindow
         {
             indicator.Tag = "on";
             AnimateDot(indicator, show: true, animate ? durationMs : 0);
+        }
+    }
+
+    private static Ellipse? FindRunningDot(Grid grid) =>
+        grid.Children.OfType<Ellipse>().FirstOrDefault(e => e.Name != "AlertBadge");
+
+    private static void EnsureAlertOverlays(Grid grid, bool animate)
+    {
+        string desiredTag = animate ? "flash-anim" : "flash-static";
+
+        // 1. 图标背后高对比度橙红圆角发光底板（ZIndex = -1，保持 grid.Children[0] 始终为图标本体 surface）
+        var backdrop = grid.Children.OfType<Border>().FirstOrDefault(b => b.Name == "AlertBackdrop");
+        if (backdrop == null)
+        {
+            backdrop = new Border
+            {
+                Name = "AlertBackdrop",
+                Background = AlertBackdropFill,
+                BorderBrush = AlertBackdropStroke,
+                BorderThickness = new Thickness(1.1),
+                CornerRadius = new CornerRadius(12),
+                Effect = AlertBackdropGlow,
+                IsHitTestVisible = false,
+                Opacity = 0.86,
+            };
+            Panel.SetZIndex(backdrop, -1);
+            grid.Children.Add(backdrop);
+        }
+        if (!Equals(backdrop.Tag, desiredTag))
+        {
+            backdrop.Tag = desiredTag;
+            backdrop.BeginAnimation(UIElement.OpacityProperty, null);
+            backdrop.Opacity = 0.86;
+            if (animate)
+            {
+                var pulse = new DoubleAnimation(0.95, 0.52, TimeSpan.FromMilliseconds(850))
+                {
+                    AutoReverse = true,
+                    RepeatBehavior = RepeatBehavior.Forever,
+                    EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut },
+                };
+                backdrop.BeginAnimation(UIElement.OpacityProperty, pulse);
+            }
+        }
+
+        // 2. 右上角醒目红橙色带白边未读圆点徽标（ZIndex = 2）
+        var badge = grid.Children.OfType<Ellipse>().FirstOrDefault(e => e.Name == "AlertBadge");
+        if (badge == null)
+        {
+            badge = new Ellipse
+            {
+                Name = "AlertBadge",
+                Width = 11.5,
+                Height = 11.5,
+                Fill = AlertBadgeFill,
+                Stroke = Brushes.White,
+                StrokeThickness = 1.8,
+                Effect = AlertDotGlow,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Top,
+                Margin = new Thickness(0, 1, 1, 0),
+                IsHitTestVisible = false,
+                RenderTransformOrigin = new Point(0.5, 0.5),
+                RenderTransform = new ScaleTransform(1, 1),
+            };
+            Panel.SetZIndex(badge, 2);
+            grid.Children.Add(badge);
+        }
+        if (!Equals(badge.Tag, desiredTag))
+        {
+            badge.Tag = desiredTag;
+            var scale = badge.RenderTransform as ScaleTransform ?? new ScaleTransform(1, 1);
+            badge.RenderTransform = scale;
+            scale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+            scale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+            scale.ScaleX = scale.ScaleY = 1;
+            if (animate)
+            {
+                var dur = TimeSpan.FromMilliseconds(850);
+                var ease = new SineEase { EasingMode = EasingMode.EaseInOut };
+                var grow = new DoubleAnimation(1.0, 1.18, dur) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = ease };
+                scale.BeginAnimation(ScaleTransform.ScaleXProperty, grow);
+                scale.BeginAnimation(ScaleTransform.ScaleYProperty, grow);
+            }
+        }
+    }
+
+    private static void RemoveAlertOverlays(Grid grid)
+    {
+        if (grid.RenderTransform is TranslateTransform move)
+        {
+            move.BeginAnimation(TranslateTransform.YProperty, null);
+            move.Y = 0;
+        }
+        for (int i = grid.Children.Count - 1; i >= 1; i--)
+        {
+            if (grid.Children[i] is FrameworkElement fe && fe.Name is "AlertBackdrop" or "AlertBadge")
+            {
+                fe.BeginAnimation(UIElement.OpacityProperty, null);
+                if (fe.RenderTransform is ScaleTransform s)
+                {
+                    s.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+                    s.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+                }
+                grid.Children.RemoveAt(i);
+            }
         }
     }
 
