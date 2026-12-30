@@ -90,6 +90,14 @@ internal sealed class AppWindow
     internal IntPtr Handle;
     private int _pid;
     internal static IntPtr Foreground => GetForegroundWindow();
+    internal static IntPtr ActiveForeground
+    {
+        get
+        {
+            var fg = GetForegroundWindow();
+            return fg != IntPtr.Zero && !IsIconic(fg) ? fg : IntPtr.Zero;
+        }
+    }
     internal bool Live => IsWindowVisible(Handle) && GetWindowThreadProcessId(Handle, out int pid) != 0 && pid == _pid;
 
     internal CloseResult RequestClose()
@@ -330,6 +338,33 @@ internal sealed class AppWindow
             return true;
         }, IntPtr.Zero);
         return result;
+    }
+
+    /// <summary>按单个窗口句柄解析所属进程路径、同树主程序与 AUMID，用于闪烁事件等即时查询（包含附属聊天窗）。</summary>
+    internal static AppWindow? FromHandle(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero || !IsWindowVisible(hwnd)) return null;
+        GetWindowThreadProcessId(hwnd, out int pid);
+        if (pid == Self || pid == 0) return null;
+        var process = OpenProcess(0x1000, false, pid);
+        if (process == IntPtr.Zero) return null;
+        try
+        {
+            var path = new StringBuilder(1024);
+            int size = path.Capacity;
+            if (!QueryFullProcessImageName(process, 0, path, ref size)) return null;
+            string exe = path.ToString();
+            string aumid = ReadAumid(process);
+            var parents = SnapshotParents();
+            var pathCache = new Dictionary<int, string?> { [pid] = exe };
+            string owner = ShortcutExport.ResolveOwnerPath(pid, exe,
+                p => parents.TryGetValue(p, out int pp) ? pp : 0,
+                p => QueryProcessPath(p, pathCache));
+            var text = new StringBuilder(512);
+            GetWindowText(hwnd, text, text.Capacity);
+            return new AppWindow { Handle = hwnd, _pid = pid, Title = text.ToString(), Path = exe, Aumid = aumid, OwnerPath = owner };
+        }
+        finally { CloseHandle(process); }
     }
 
     internal bool IsMinimized => Live && IsIconic(Handle);

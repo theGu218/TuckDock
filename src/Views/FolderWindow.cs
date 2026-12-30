@@ -216,6 +216,7 @@ internal sealed class FolderWindow : Window
         {
             tile.Width = tile.Height = 52;
             DockPanel.PrepareTile(tile);
+            _dock.SyncTileAlert(tile, child, _overflow);
             var column = new StackPanel { Width = 81, Height = 86 };
             column.Children.Add(tile);
             column.Children.Add(new TextBlock { Text = child.Name, TextAlignment = TextAlignment.Center,
@@ -224,5 +225,15 @@ internal sealed class FolderWindow : Window
         }
         _hover.Bind(_grid.Children.OfType<StackPanel>().Select(c => (Border)c.Children[0]), _dock.Settings, 81, .12, 2);
         if (_grid.Children.Count == 0) _grid.Children.Add(new TextBlock { Text = L("拖到这里添加应用", "Drop apps here"), Margin = new Thickness(10) });
+    }
+
+    internal void RefreshAlerts()
+    {
+        foreach (var column in _grid.Children.OfType<StackPanel>())
+        {
+            if (column.Children.Count == 0 || column.Children[0] is not Border tile) continue;
+            if (tile.Tag is DockItem item) _dock.SyncTileAlert(tile, item, _overflow);
+            else if (tile.Tag is string path) _dock.SyncTileAlert(tile, new DockItem { Path = path }, true);
+        }
     }
 }

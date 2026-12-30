@@ -959,6 +959,7 @@ internal static class TestRunner
         Run("v1.4.0 DockTransition_SlotWidthAndCurves", DockTransitionSlotWidthAndCurves);
         Run("v1.4.1 RunningOrder_StableAppendAndReopen", RunningOrderStableAppendAndReopen);
         Run("v1.4.3 VersionedLauncher_SameNameMatching", VersionedLauncherSameNameMatching);
+        Run("v1.4.3 FlashTracker_MarkMatchAndClear", FlashTrackerMarkMatchAndClear);
 
         Console.WriteLine();
         Console.WriteLine($"PASSED: {_passed}  FAILED: {_failed}");
@@ -2727,5 +2728,47 @@ internal static class TestRunner
         string desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
         Assert(!ShortcutExport.MatchesAppKey(Path.Combine(desktop, "Weixin.exe"), Path.Combine(desktop, "Sub", "Weixin.exe"), "", ""),
             "公共桌面目录即使同名也绝不得误合并");
+    }
+
+    private static void FlashTrackerMarkMatchAndClear()
+    {
+        Assert(FlashTracker.IsFlashShellEvent(new IntPtr(0x8006)), "HSHELL_FLASH (0x8006) 应识别为闪烁事件");
+        Assert(!FlashTracker.IsFlashShellEvent(new IntPtr(0x0006)), "普通 HSHELL_REDRAW (0x0006) 不应误判为闪烁");
+        Assert(!FlashTracker.IsFlashShellEvent(new IntPtr(0x0004)), "窗口激活事件不应误判为闪烁");
+
+        var tracker = new FlashTracker();
+        var hWeixin = new IntPtr(0x101);
+        var hStore = new IntPtr(0x202);
+        var hOther = new IntPtr(0x303);
+        const string outerWeixin = @"C:\Program Files\Tencent\Weixin\Weixin.exe";
+        const string innerWeixin = @"C:\Program Files\Tencent\Weixin\4.0.3.22\Weixin.exe";
+
+        // 前台窗口不得记入闪烁提醒
+        Assert(!tracker.MarkFlashing(hWeixin, hWeixin, innerWeixin, "", ""), "已在前台的窗口不应标记闪烁");
+        Assert(tracker.Count == 0, "忽略前台窗口后集合仍为空");
+
+        // 后台微信（版本化子目录）闪烁 -> 固定在 Dock 的外层启动器键应命中提醒
+        Assert(tracker.MarkFlashing(hWeixin, hOther, innerWeixin, "", ""), "首次标记后台窗口应返回 true");
+        Assert(!tracker.MarkFlashing(hWeixin, hOther, innerWeixin, "", ""), "重复闪烁同一窗口应幂等返回 false");
+        Assert(tracker.IsFlashingKey(outerWeixin), "外层 Weixin.exe 固定项应命中版本化子目录闪烁状态");
+        Assert(tracker.IsFlashingKey(innerWeixin), "内层路径本身也应命中闪烁状态");
+        Assert(!tracker.IsFlashingKey(@"C:\Windows\notepad.exe"), "无关应用不应误亮提醒");
+
+        // 商店应用按 AUMID 匹配
+        Assert(tracker.MarkFlashing(hStore, hOther, @"C:\Program Files\WindowsApps\App\Chat.exe", "", "Vendor.Chat_abc!App"),
+            "商店应用窗口应能登记闪烁");
+        Assert(tracker.IsFlashingKey("aumid:vendor.chat_abc!app"), "AUMID 匹配应忽略大小写");
+
+        // 切入前台或关闭窗口时 Prune 自动清理
+        Assert(tracker.Prune(h => h != hStore, hWeixin), "窗口切入前台或不可见后应被 Prune 清除");
+        Assert(tracker.Count == 0 && !tracker.IsFlashingKey(outerWeixin) && !tracker.IsFlashingKey("aumid:vendor.chat_abc!app"),
+            "Prune 清理后所有闪烁标记应归零");
+
+        // ClearHandle / ClearMatching 精确清除
+        Assert(tracker.MarkFlashing(hWeixin, hOther, innerWeixin, "", ""), "重新标记微信闪烁");
+        Assert(tracker.MarkFlashing(hStore, hOther, @"C:\Apps\QQ\QQ.exe", "", ""), "标记 QQ 闪烁");
+        Assert(tracker.ClearMatching(outerWeixin) && !tracker.IsFlashingKey(outerWeixin) && tracker.Contains(hStore),
+            "ClearMatching 应仅清除匹配应用的闪烁，不影响其他应用");
+        Assert(tracker.ClearHandle(hStore) && tracker.Count == 0, "ClearHandle 应精确移除指定句柄");
     }
 }

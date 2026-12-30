@@ -32,6 +32,9 @@ public partial class DockWindow : Window
     internal bool IsPreview => _preview;
     private bool _menu;
     internal bool IsMenuOpen => _menu;
+    private uint _shellHookMsg;
+    private bool _shellHookRegistered;
+    private HwndSource? _hwndSource;
     private readonly DispatcherTimer _sync = new() { Interval = TimeSpan.FromSeconds(2) };
     private readonly DispatcherTimer _windowDebounce = new() { Interval = TimeSpan.FromMilliseconds(90) };
     public IconVisibilityController Icons { get; }
@@ -111,14 +114,21 @@ public partial class DockWindow : Window
             if (e.HorizontalChange != 0 && _panel.IsMouseOver && !Editing) _panel.SetPointer(Mouse.GetPosition(_panel).X);
         };
         _frame.MouseRightButtonUp += (_, e) => { e.Handled = true; MainMenu(); };
-        SourceInitialized += (_, _) => PreventActivation(this);
+        SourceInitialized += (_, _) => {
+            PreventActivation(this);
+            if (!_preview) RegisterFlashHook();
+        };
         SizeChanged += (_, _) => { AutoHide.PositionAtBottom(); ApplyGlass(this, AutoHide.IsOverWindow); };
-        IsVisibleChanged += (_, _) => { if (!IsVisible) _transitions.FinishImmediately(); };
+        IsVisibleChanged += (_, _) => {
+            if (!IsVisible) _transitions.FinishImmediately();
+            if (_flash.Count > 0) RefreshFlashVisuals();
+        };
         Loaded += (_, _) => {
             if (!_preview)
             {
                 _foreground = new ForegroundTracker();
                 _foreground.WindowsChanged += ScheduleWindowSync;
+                _foreground.ForegroundChanged += OnForegroundChangedForFlash;
             }
             RenderDock();
             if (!_preview) { Tick(); _motion.Play(Settings, true); _sync.Start(); }
@@ -140,8 +150,13 @@ public partial class DockWindow : Window
             ClosePreview();
             _transitions.FinishImmediately();
             _windowDebounce.Stop();
-            if (_foreground != null) _foreground.WindowsChanged -= ScheduleWindowSync;
+            if (_foreground != null)
+            {
+                _foreground.WindowsChanged -= ScheduleWindowSync;
+                _foreground.ForegroundChanged -= OnForegroundChangedForFlash;
+            }
             _foreground?.Dispose();
+            UnregisterFlashHook();
             if (!_preview) Microsoft.Win32.SystemEvents.UserPreferenceChanged -= ThemeChanged;
             StopDesktopWatch();
             _sync.Stop();
@@ -337,6 +352,7 @@ public partial class DockWindow : Window
         Extras();
         ArrangeApps();
         foreach (Border tile in _panel.Children) DockPanel.PrepareTile(tile);
+        RefreshFlashVisuals();
         _panel.BindHover(Settings);
         _panel.InvalidateVisual();
         UpdateLayout();

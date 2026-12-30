@@ -25,6 +25,142 @@ public partial class DockWindow
     private List<AppWindow> _windows = new();
     private string _signature = "";
     private readonly Dictionary<string, (DateTime Stamp, string Path)> _links = new(StringComparer.OrdinalIgnoreCase);
+    private readonly FlashTracker _flash = new();
+
+    private static readonly SolidColorBrush AlertDotFill = Freeze(new SolidColorBrush(Color.FromRgb(0xFF, 0x6B, 0x2C)));
+    private static readonly System.Windows.Media.Effects.DropShadowEffect AlertDotGlow = Freeze(
+        new System.Windows.Media.Effects.DropShadowEffect
+        {
+            Color = Color.FromRgb(0xFF, 0x6B, 0x2C),
+            BlurRadius = 8,
+            ShadowDepth = 0,
+            Opacity = 0.95,
+        });
+    private static readonly System.Windows.Media.Effects.DropShadowEffect AlertSurfaceGlow = Freeze(
+        new System.Windows.Media.Effects.DropShadowEffect
+        {
+            Color = Color.FromRgb(0xFF, 0x7A, 0x33),
+            BlurRadius = 14,
+            ShadowDepth = 0,
+            Opacity = 0.72,
+        });
+
+    private static T Freeze<T>(T value) where T : Freezable { value.Freeze(); return value; }
+
+    private void RegisterFlashHook()
+    {
+        if (_shellHookRegistered) return;
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd == IntPtr.Zero) return;
+        _hwndSource = HwndSource.FromHwnd(hwnd);
+        if (_hwndSource == null) return;
+        _shellHookMsg = NativeMethods.RegisterWindowMessage("SHELLHOOK");
+        if (_shellHookMsg == 0) return;
+        if (NativeMethods.RegisterShellHookWindow(hwnd))
+        {
+            _hwndSource.AddHook(OnWndProc);
+            _shellHookRegistered = true;
+        }
+        else
+        {
+            LogService.Warn("无法注册窗口闪烁监听（RegisterShellHookWindow）");
+        }
+    }
+
+    private void UnregisterFlashHook()
+    {
+        if (!_shellHookRegistered) return;
+        _shellHookRegistered = false;
+        if (_hwndSource != null)
+        {
+            _hwndSource.RemoveHook(OnWndProc);
+            if (_hwndSource.Handle != IntPtr.Zero)
+                NativeMethods.DeregisterShellHookWindow(_hwndSource.Handle);
+            _hwndSource = null;
+        }
+    }
+
+    private IntPtr OnWndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (_shellHookMsg != 0 && (uint)msg == _shellHookMsg)
+        {
+            if (FlashTracker.IsFlashShellEvent(wParam))
+            {
+                OnShellFlash(lParam);
+            }
+            else if (_flash.Count > 0)
+            {
+                long code = wParam.ToInt64() & 0xFFFF;
+                // HSHELL_WINDOWDESTROYED (2) 或窗口激活 (4 / 0x8004) 时立即清除对应闪烁提醒。
+                bool clear = code == 2 || ((code == 4 || code == 0x8004) && lParam != IntPtr.Zero && !NativeMethods.IsIconic(lParam));
+                if (clear && _flash.ClearHandle(lParam)) RefreshFlashVisuals();
+            }
+        }
+        return IntPtr.Zero;
+    }
+
+    private void OnShellFlash(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero) return;
+        var win = _windows.FirstOrDefault(w => w.Handle == hwnd) ?? AppWindow.FromHandle(hwnd);
+        if (win == null) return;
+        if (_flash.MarkFlashing(hwnd, AppWindow.ActiveForeground, win.Path, win.OwnerPath, win.Aumid))
+            RefreshFlashVisuals();
+    }
+
+    private void OnForegroundChangedForFlash(IntPtr hwnd)
+    {
+        if (hwnd != IntPtr.Zero && !NativeMethods.IsIconic(hwnd) && _flash.ClearHandle(hwnd))
+            RefreshFlashVisuals();
+    }
+
+    private bool IsItemFlashing(DockItem item)
+    {
+        if (_flash.Count == 0) return false;
+        if (item == _more) return OverflowHasFlashing();
+        if (item.IsGroup)
+            return item.Children != null && DockTree.Leaves(item.Children).Any(leaf => _flash.IsFlashingKey(AppPath(leaf)));
+        return _flash.IsFlashingKey(AppPath(item));
+    }
+
+    private bool OverflowHasRunning() =>
+        _overflowRunning.Count > 0 || _overflowPins.Any(p => !p.IsGroup && _runningPaths.Contains(AppPath(p)));
+
+    private bool OverflowHasFlashing() =>
+        _flash.Count > 0 && (_overflowRunning.Any(r => _flash.IsFlashingKey(r.Path)) || _overflowPins.Any(IsItemFlashing));
+
+    internal void SyncTileAlert(Border tile, DockItem item, bool allowRunningDot = false)
+    {
+        if (DockPanel.GetIsExiting(tile)) return;
+        if (tile.Tag is string runPath)
+        {
+            SetTileIndicator(tile, running: true, flashing: _flash.IsFlashingKey(runPath), animate: AnimateTiles, Settings.Speed);
+            return;
+        }
+        if (item != _more && !item.IsGroup && string.IsNullOrWhiteSpace(item.Path)) return;
+        bool running = item == _more
+            ? OverflowHasRunning()
+            : (allowRunningDot && !item.IsGroup && _runningPaths.Contains(AppPath(item)));
+        bool flashing = IsItemFlashing(item);
+        SetTileIndicator(tile, running, flashing, animate: AnimateTiles, Settings.Speed);
+    }
+
+    private void RefreshFlashVisuals()
+    {
+        if (!IsLoaded) return;
+        bool animate = AnimateTiles;
+        for (int i = Math.Max(0, _panel.AfterTools); i < _panel.Children.Count; i++)
+        {
+            if (_panel.Children[i] is not Border tile || DockPanel.GetIsExiting(tile)) continue;
+            if (tile.Tag == _more)
+                SetTileIndicator(tile, OverflowHasRunning(), OverflowHasFlashing(), animate, Settings.Speed);
+            else if (tile.Tag is DockItem item)
+                SetTileIndicator(tile, !item.IsGroup && _runningPaths.Contains(AppPath(item)), IsItemFlashing(item), animate, Settings.Speed);
+            else if (tile.Tag is string path)
+                SetTileIndicator(tile, true, _flash.IsFlashingKey(path), animate, Settings.Speed);
+        }
+        _folder?.RefreshAlerts();
+    }
 
     private IEnumerable<Border> ToolTiles()
     {
@@ -116,6 +252,8 @@ public partial class DockWindow
             if (!Taskbar.SetVisible(false, out string error)) Warn(error);
             RenderDock();
         }
+        if (_flash.Count > 0 && _flash.Prune(NativeMethods.IsWindowVisible, AppWindow.ActiveForeground))
+            RefreshFlashVisuals();
         if (_motion.Active || Editing || _folder != null || _appCenter != null || _previewPanel != null || Mouse.LeftButton == MouseButtonState.Pressed)
         {
             if (!_preview && Settings.Running) _pendingWindowSync = true;
@@ -196,30 +334,30 @@ public partial class DockWindow
         {
             if (DockPanel.GetIsExiting(tile) || tile.Tag is not DockItem item || item.IsGroup || item == _more) continue;
             bool running = _runningPaths.Contains(AppPath(item));
-            SetTileRunningDot(tile, running, animate, Settings.Speed);
+            SetTileIndicator(tile, running, IsItemFlashing(item), animate, Settings.Speed);
         }
     }
 
-    private static void SetTileRunningDot(Border tile, bool running, bool animate = false, int speed = 100)
+    private static void SetTileIndicator(Border tile, bool running, bool flashing, bool animate = false, int speed = 100)
     {
         if (tile.Child is not Decorator dec) return;
         double durationMs = (running ? 160.0 : 140.0) * 100.0 / Math.Max(50, speed);
-        if (dec.Child is Grid { Name: "RunningIcon" } grid)
+        bool showDot = running || flashing;
+
+        var existingGrid = dec.Child as Grid is { Name: "RunningIcon" } g ? g : null;
+        UIElement? surface = existingGrid != null ? (existingGrid.Children.Count > 0 ? existingGrid.Children[0] : null) : dec.Child;
+        if (surface == null) return;
+
+        if (!showDot)
         {
-            var dot = grid.Children.OfType<Ellipse>().FirstOrDefault();
-            if (running)
-            {
-                if (dot != null && Equals(dot.Tag, "off"))
-                {
-                    dot.Tag = "on";
-                    AnimateDot(dot, show: true, animate ? durationMs : 0);
-                }
-                return;
-            }
+            if (ReferenceEquals(surface.Effect, AlertSurfaceGlow)) surface.Effect = null;
+            if (existingGrid == null) return;
+            var dot = existingGrid.Children.OfType<Ellipse>().FirstOrDefault();
+            if (dot != null && dot.Tag is "flash-anim" or "flash-static")
+                ResetDotToNormal(dot);
             if (!animate || dot == null)
             {
-                var surface = grid.Children[0];
-                grid.Children.Clear();
+                existingGrid.Children.Clear();
                 dec.Child = surface;
                 return;
             }
@@ -227,31 +365,111 @@ public partial class DockWindow
             dot.Tag = "off";
             AnimateDot(dot, show: false, durationMs, () => {
                 if (!Equals(dot.Tag, "off")) return;
-                if (ReferenceEquals(dec.Child, grid) && grid.Children.Count > 0)
+                if (ReferenceEquals(dec.Child, existingGrid) && existingGrid.Children.Count > 0)
                 {
-                    var surface = grid.Children[0];
-                    grid.Children.Clear();
-                    dec.Child = surface;
+                    var s = existingGrid.Children[0];
+                    existingGrid.Children.Clear();
+                    dec.Child = s;
                 }
             });
+            return;
         }
-        else if (running && dec.Child is UIElement surface)
+
+        Ellipse? indicator;
+        if (existingGrid == null)
         {
-            var scale = new ScaleTransform(animate ? 0.4 : 1.0, animate ? 0.4 : 1.0);
-            var dot = new Ellipse
+            var scale = new ScaleTransform(animate && !flashing ? 0.4 : 1.0, animate && !flashing ? 0.4 : 1.0);
+            indicator = new Ellipse
             {
                 Width = 5, Height = 5, Fill = Brushes.White,
                 Stroke = Brushes.SlateGray, StrokeThickness = .6,
                 VerticalAlignment = VerticalAlignment.Bottom,
-                Opacity = animate ? 0 : 1,
+                Opacity = animate && !flashing ? 0 : 1,
                 RenderTransformOrigin = new Point(0.5, 0.5),
                 RenderTransform = scale,
                 Tag = "on",
             };
             dec.Child = null;
-            dec.Child = new Grid { Name = "RunningIcon", Children = { surface, dot } };
-            if (animate) AnimateDot(dot, show: true, durationMs);
+            existingGrid = new Grid { Name = "RunningIcon", Children = { surface, indicator } };
+            dec.Child = existingGrid;
+            if (!flashing && animate) AnimateDot(indicator, show: true, durationMs);
         }
+        else
+        {
+            indicator = existingGrid.Children.OfType<Ellipse>().FirstOrDefault();
+            if (indicator == null) return;
+        }
+
+        if (flashing)
+        {
+            if (surface.Effect == null) surface.Effect = AlertSurfaceGlow;
+            indicator.Width = 7;
+            indicator.Height = 7;
+            indicator.Fill = AlertDotFill;
+            indicator.Stroke = Brushes.White;
+            indicator.StrokeThickness = 1.0;
+            indicator.Effect = AlertDotGlow;
+            string desiredTag = animate ? "flash-anim" : "flash-static";
+            if (!Equals(indicator.Tag, desiredTag))
+            {
+                indicator.Tag = desiredTag;
+                ApplyDotPulse(indicator, animate);
+            }
+            return;
+        }
+
+        if (ReferenceEquals(surface.Effect, AlertSurfaceGlow)) surface.Effect = null;
+        if (indicator.Tag is "flash-anim" or "flash-static")
+        {
+            ResetDotToNormal(indicator);
+            indicator.Tag = "on";
+        }
+        else if (Equals(indicator.Tag, "off"))
+        {
+            indicator.Tag = "on";
+            AnimateDot(indicator, show: true, animate ? durationMs : 0);
+        }
+    }
+
+    private static void ResetDotToNormal(Ellipse dot)
+    {
+        dot.BeginAnimation(UIElement.OpacityProperty, null);
+        if (dot.RenderTransform is ScaleTransform scale)
+        {
+            scale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+            scale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+            scale.ScaleX = scale.ScaleY = 1;
+        }
+        dot.Opacity = 1;
+        dot.Width = 5;
+        dot.Height = 5;
+        dot.Fill = Brushes.White;
+        dot.Stroke = Brushes.SlateGray;
+        dot.StrokeThickness = .6;
+        dot.Effect = null;
+    }
+
+    private static void ApplyDotPulse(Ellipse dot, bool animate)
+    {
+        if (dot.RenderTransform is not ScaleTransform scale)
+        {
+            scale = new ScaleTransform(1, 1);
+            dot.RenderTransformOrigin = new Point(0.5, 0.5);
+            dot.RenderTransform = scale;
+        }
+        dot.BeginAnimation(UIElement.OpacityProperty, null);
+        scale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+        scale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+        dot.Opacity = 1;
+        scale.ScaleX = scale.ScaleY = 1;
+        if (!animate) return;
+        var dur = TimeSpan.FromMilliseconds(750);
+        var ease = new SineEase { EasingMode = EasingMode.EaseInOut };
+        var fade = new DoubleAnimation(1.0, 0.45, dur) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = ease };
+        var grow = new DoubleAnimation(1.0, 1.28, dur) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = ease };
+        dot.BeginAnimation(UIElement.OpacityProperty, fade);
+        scale.BeginAnimation(ScaleTransform.ScaleXProperty, grow);
+        scale.BeginAnimation(ScaleTransform.ScaleYProperty, grow);
     }
 
     private static void AnimateDot(Ellipse dot, bool show, double durationMs, Action? onDone = null)
@@ -385,7 +603,7 @@ public partial class DockWindow
                 used.Add(reused);
                 reused.ToolTip = item.Name;
                 if (refreshGroups && item.IsGroup) RefreshGroupArtwork(reused, item);
-                if (!item.IsGroup) SetTileRunningDot(reused, isRun, animate: true, Settings.Speed);
+                SetTileIndicator(reused, isRun, IsItemFlashing(item), animate: true, Settings.Speed);
                 if (DockPanel.GetIsExiting(reused))
                     entering.Add((reused, targetOp, DockPanel.GetSlotFactor(reused)));
                 else if (!_transitions.IsEntering(reused))
@@ -503,6 +721,7 @@ public partial class DockWindow
             _transitions.TrackEnter(tile, targetOp, Settings.Speed, startSlot);
 
         _panel.BindHover(Settings);
+        RefreshFlashVisuals();
         _panel.InvalidateVisual();
         AutoHide.PositionAtBottom();
         ApplyGlass(this, AutoHide.IsOverWindow);
@@ -806,9 +1025,19 @@ public partial class DockWindow
             // 若窗口都已最小化（即使系统仍把最小化窗留在 Foreground），再次点击应恢复最近使用的窗口。
             bool fgActive = windows.Any(w => w.Handle == fg && !w.IsMinimized);
             var history = _foreground?.History ?? new WindowHistory();
-            var next = history.Choose(windows.Select(w => w.Handle).ToArray(), fgActive ? fg : IntPtr.Zero);
-            if (next == IntPtr.Zero) MinimizeWindows(windows, item.Name, tile, fg);
-            else ActivateWindow(windows.First(w => w.Handle == next), item.Name, tile, toggle: false);
+            var flashingWin = !fgActive ? windows.FirstOrDefault(w => _flash.Contains(w.Handle)) : null;
+            var next = flashingWin != null
+                ? flashingWin.Handle
+                : history.Choose(windows.Select(w => w.Handle).ToArray(), fgActive ? fg : IntPtr.Zero);
+            if (next == IntPtr.Zero)
+            {
+                MinimizeWindows(windows, item.Name, tile, fg);
+            }
+            else if (ActivateWindow(windows.First(w => w.Handle == next), item.Name, tile, toggle: false) != ActivateResult.ElevatedBlocked
+                && _flash.ClearMatching(path))
+            {
+                RefreshFlashVisuals();
+            }
             return;
         }
         bool background = check && windows.Count == 0 && AppWindow.IsRunning(path);
@@ -819,7 +1048,9 @@ public partial class DockWindow
         var menu = new ContextMenu();
         if (action == LaunchAction.Activate)
         {
-            ActivateWindow(windows[0], item.Name, tile, toggle: true);
+            if (ActivateWindow(windows[0], item.Name, tile, toggle: true) != ActivateResult.ElevatedBlocked
+                && _flash.ClearMatching(path))
+                RefreshFlashVisuals();
             return;
         }
         else if (action == LaunchAction.Tray)
@@ -854,12 +1085,14 @@ public partial class DockWindow
     private void CloseWindows(List<AppWindow> windows, string name, Border tile)
     {
         int sent = 0, blocked = 0;
+        bool clearedFlash = false;
         foreach (var win in windows)
         {
             var r = win.RequestClose();
-            if (r == CloseResult.Sent) sent++;
+            if (r == CloseResult.Sent) { sent++; clearedFlash |= _flash.ClearHandle(win.Handle); }
             else if (r == CloseResult.ElevatedBlocked) blocked++;
         }
+        if (clearedFlash) RefreshFlashVisuals();
         if (blocked > 0 && sent == 0 && IsVisible)
         {
             string label = string.IsNullOrWhiteSpace(name) ? windows[0].Title : name;
@@ -885,14 +1118,16 @@ public partial class DockWindow
     {
         ClosePreview();
         int minimized = 0, blocked = 0;
+        bool clearedFlash = false;
         // 先最小化后台窗口、最后最小化当前前台窗口，避免前台窗收起瞬间把焦点让给同应用后台窗而污染最近使用历史。
         foreach (var win in windows.OrderBy(w => w.Handle == foreground ? 1 : 0))
         {
             if (win.IsMinimized) continue;
             var r = win.Minimize();
-            if (r == ActivateResult.Minimized) minimized++;
+            if (r == ActivateResult.Minimized) { minimized++; clearedFlash |= _flash.ClearHandle(win.Handle); }
             else if (r == ActivateResult.ElevatedBlocked) blocked++;
         }
+        if (clearedFlash) RefreshFlashVisuals();
         if (foreground != IntPtr.Zero) _foreground?.History.Visit(foreground);
         if (blocked > 0 && minimized == 0 && IsVisible)
         {
@@ -903,9 +1138,11 @@ public partial class DockWindow
         }
     }
 
-    internal void ActivateWindow(AppWindow win, string name, Border tile, bool toggle)
+    internal ActivateResult ActivateWindow(AppWindow win, string name, Border tile, bool toggle)
     {
         var outcome = win.Activate(toggle);
+        if (outcome != ActivateResult.ElevatedBlocked && _flash.ClearHandle(win.Handle))
+            RefreshFlashVisuals();
         if (outcome == ActivateResult.ElevatedBlocked && IsVisible)
         {
             string label = string.IsNullOrWhiteSpace(name) ? win.Title : name;
@@ -913,6 +1150,7 @@ public partial class DockWindow
                 $"{label} 以管理员身份运行，受系统安全限制无法直接切入，请使用 Alt+Tab 切换",
                 $"{label} is running as administrator; use Alt+Tab to switch to it."), tile, 2800);
         }
+        return outcome;
     }
 
     internal void ShowFeedback(string text, Border tile, int durationMs)

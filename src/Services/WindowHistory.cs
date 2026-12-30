@@ -85,3 +85,66 @@ internal static class WindowSyncPolicy
         return result;
     }
 }
+
+/// <summary>
+/// 追踪收到系统闪烁提醒（HSHELL_FLASH / 0x8006）的后台窗口及其应用标识，
+/// 供主栏、文件夹与叠放图标展示橙色新消息提醒；无闪烁时集合为空、零轮询开销。
+/// </summary>
+internal sealed class FlashTracker
+{
+    internal const int HShellFlash = 0x8006;
+
+    private readonly struct Entry(string path, string ownerPath, string aumid)
+    {
+        internal readonly string Path = path;
+        internal readonly string OwnerPath = ownerPath;
+        internal readonly string Aumid = aumid;
+    }
+
+    private readonly Dictionary<IntPtr, Entry> _flashing = new();
+
+    internal int Count => _flashing.Count;
+
+    internal static bool IsFlashShellEvent(IntPtr wParam) => (wParam.ToInt64() & 0xFFFF) == HShellFlash;
+
+    internal bool MarkFlashing(IntPtr hwnd, IntPtr foreground, string path, string ownerPath, string aumid)
+    {
+        if (hwnd == IntPtr.Zero || hwnd == foreground || (string.IsNullOrWhiteSpace(path) && string.IsNullOrWhiteSpace(aumid)))
+            return false;
+        bool isNew = !_flashing.ContainsKey(hwnd);
+        _flashing[hwnd] = new Entry(path, ownerPath, aumid);
+        return isNew;
+    }
+
+    internal bool ClearHandle(IntPtr hwnd) => hwnd != IntPtr.Zero && _flashing.Remove(hwnd);
+
+    internal bool ClearMatching(string appKey)
+    {
+        if (_flashing.Count == 0 || string.IsNullOrWhiteSpace(appKey)) return false;
+        var toRemove = _flashing
+            .Where(kv => ShortcutExport.MatchesAppKey(appKey, kv.Value.Path, kv.Value.OwnerPath, kv.Value.Aumid))
+            .Select(kv => kv.Key)
+            .ToList();
+        foreach (var h in toRemove) _flashing.Remove(h);
+        return toRemove.Count > 0;
+    }
+
+    internal bool Prune(Func<IntPtr, bool> isLive, IntPtr foreground)
+    {
+        if (_flashing.Count == 0) return false;
+        var stale = _flashing.Keys.Where(h => h == foreground || !isLive(h)).ToList();
+        foreach (var h in stale) _flashing.Remove(h);
+        return stale.Count > 0;
+    }
+
+    internal bool IsFlashingKey(string? appKey)
+    {
+        if (_flashing.Count == 0 || string.IsNullOrWhiteSpace(appKey)) return false;
+        foreach (var entry in _flashing.Values)
+            if (ShortcutExport.MatchesAppKey(appKey, entry.Path, entry.OwnerPath, entry.Aumid))
+                return true;
+        return false;
+    }
+
+    internal bool Contains(IntPtr hwnd) => _flashing.ContainsKey(hwnd);
+}
