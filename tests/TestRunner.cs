@@ -960,6 +960,7 @@ internal static class TestRunner
         Run("v1.4.1 RunningOrder_StableAppendAndReopen", RunningOrderStableAppendAndReopen);
         Run("v1.4.3 VersionedLauncher_SameNameMatching", VersionedLauncherSameNameMatching);
         Run("v1.4.3 FlashTracker_MarkMatchAndClear", FlashTrackerMarkMatchAndClear);
+        Run("v1.4.3 MessageAlert_SettingsAndPolicy", MessageAlertSettingsAndPolicy);
 
         Console.WriteLine();
         Console.WriteLine($"PASSED: {_passed}  FAILED: {_failed}");
@@ -2770,5 +2771,81 @@ internal static class TestRunner
         Assert(tracker.ClearMatching(outerWeixin) && !tracker.IsFlashingKey(outerWeixin) && tracker.Contains(hStore),
             "ClearMatching 应仅清除匹配应用的闪烁，不影响其他应用");
         Assert(tracker.ClearHandle(hStore) && tracker.Count == 0, "ClearHandle 应精确移除指定句柄");
+    }
+
+    private static void MessageAlertSettingsAndPolicy()
+    {
+        // 1. 设置项默认值与持久化读写
+        string dir = NewTempDir();
+        try
+        {
+            var defaults = new AppSettings(dir);
+            Assert(defaults.MessageAlert && defaults.MessagePeek && defaults.MessageEdgeGlow,
+                "新消息提醒三项开关默认应全部开启");
+
+            // 兼容老版本 settings.txt（未含新键时仍保持默认开启）
+            File.WriteAllText(defaults.FilePath, "SettingsVersion=1\nSize=48\nSettingsEnd=1\n");
+            var legacy = new AppSettings(dir);
+            legacy.Load();
+            Assert(legacy.MessageAlert && legacy.MessagePeek && legacy.MessageEdgeGlow,
+                "升级加载旧配置文件时新消息开关应保持默认开启");
+
+            legacy.MessagePeek = false;
+            legacy.MessageEdgeGlow = false;
+            legacy.Save();
+            var reloaded = new AppSettings(dir);
+            reloaded.Load();
+            Assert(reloaded.MessageAlert && !reloaded.MessagePeek && !reloaded.MessageEdgeGlow,
+                "关闭探头与底边光条后应正确保存并读回");
+
+            reloaded.MessageAlert = false;
+            reloaded.Save();
+            var off = new AppSettings(dir);
+            off.Load();
+            Assert(!off.MessageAlert, "总开关关闭应正确持久化");
+        }
+        finally { Cleanup(dir); }
+
+        // 2. 隐藏态探头策略（含全屏抑制与开关联动）
+        Assert(FlashAlertPolicy.ShouldPeekOnMessage(alertEnabled: true, peekEnabled: true, autoHideEnabled: true, dockExpanded: false, fullScreen: false),
+            "自动隐藏且非全屏时来消息应触发探头");
+        Assert(!FlashAlertPolicy.ShouldPeekOnMessage(alertEnabled: true, peekEnabled: true, autoHideEnabled: true, dockExpanded: false, fullScreen: true),
+            "全屏游戏或全屏视频时不得触发探头打扰");
+        Assert(!FlashAlertPolicy.ShouldPeekOnMessage(alertEnabled: true, peekEnabled: true, autoHideEnabled: true, dockExpanded: true, fullScreen: false),
+            "Dock 已展开时无需探头");
+        Assert(!FlashAlertPolicy.ShouldPeekOnMessage(alertEnabled: false, peekEnabled: true, autoHideEnabled: true, dockExpanded: false, fullScreen: false),
+            "总开关关闭时不得探头");
+        Assert(!FlashAlertPolicy.ShouldPeekOnMessage(alertEnabled: true, peekEnabled: false, autoHideEnabled: true, dockExpanded: false, fullScreen: false),
+            "探头开关关闭时不得探头");
+
+        // 3. 底边呼吸光条策略（仅隐藏且有未读且非全屏时点亮）
+        Assert(FlashAlertPolicy.ShouldShowEdgeGlow(alertEnabled: true, edgeGlowEnabled: true, hasFlashing: true, dockVisibleOrExpanded: false, fullScreen: false),
+            "隐藏且有未读消息且非全屏时应显示底边呼吸光条");
+        Assert(!FlashAlertPolicy.ShouldShowEdgeGlow(alertEnabled: true, edgeGlowEnabled: true, hasFlashing: true, dockVisibleOrExpanded: true, fullScreen: false),
+            "Dock 展开或可见时不得显示底边光条");
+        Assert(!FlashAlertPolicy.ShouldShowEdgeGlow(alertEnabled: true, edgeGlowEnabled: true, hasFlashing: true, dockVisibleOrExpanded: false, fullScreen: true),
+            "全屏时不得显示底边光条");
+        Assert(!FlashAlertPolicy.ShouldShowEdgeGlow(alertEnabled: true, edgeGlowEnabled: false, hasFlashing: true, dockVisibleOrExpanded: false, fullScreen: false),
+            "光条开关关闭时不得显示");
+        Assert(!FlashAlertPolicy.ShouldShowEdgeGlow(alertEnabled: true, edgeGlowEnabled: true, hasFlashing: false, dockVisibleOrExpanded: false, fullScreen: false),
+            "无未读闪烁时不得显示底边光条");
+
+        // 4. 探头存续判定与到期后即时收起
+        Assert(FlashAlertPolicy.ShouldKeepPeekAlive(nowMs: 1000, peekUntilMs: 3000, fullScreen: false, manualCollapsed: false, hasFlashing: true),
+            "探头时长内且仍有未读时保持展开");
+        Assert(!FlashAlertPolicy.ShouldKeepPeekAlive(nowMs: 3000, peekUntilMs: 3000, fullScreen: false, manualCollapsed: false, hasFlashing: true),
+            "探头时间一到应结束探头");
+        Assert(!FlashAlertPolicy.ShouldKeepPeekAlive(nowMs: 1500, peekUntilMs: 3000, fullScreen: false, manualCollapsed: false, hasFlashing: false),
+            "探头期间消息已查看则提前结束探头");
+        Assert(!FlashAlertPolicy.ShouldKeepPeekAlive(nowMs: 1500, peekUntilMs: 3000, fullScreen: true, manualCollapsed: false, hasFlashing: true),
+            "探头期间切入全屏应立即结束探头");
+
+        var avoid = new DockAvoidance();
+        avoid.Reset(1000);
+        Assert(avoid.Show(1500, expanded: true, edge: false, over: false, busy: false, shouldHide: true, fullScreen: false, delay: 1500),
+            "正常延迟期内保持展开");
+        avoid.Expire(2600, 1500);
+        Assert(!avoid.Show(2600, expanded: true, edge: false, over: false, busy: false, shouldHide: true, fullScreen: false, delay: 1500),
+            "探头到期调用 Expire 后应立即进入收起，不再叠加额外 IdleMs");
     }
 }

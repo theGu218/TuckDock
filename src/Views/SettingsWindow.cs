@@ -375,6 +375,27 @@ public sealed partial class SettingsWindow : Window
                 L("悬停多窗口图标时展示实时缩略图或简洁标题列表。", "Show live thumbnails or a simple title list on hover."),
                 Combo(new[] { L("显示实时缩略图", "Live thumbnails"), L("只显示标题列表", "Title list only") },
                     _prefs.ListOnly ? 1 : 0, idx => { _prefs.ListOnly = idx == 1; Save(); }, width: 170)));
+
+        Section("新消息提醒", "Message alerts");
+        var alertRows = new List<UIElement>
+        {
+            SwitchRow(L("图标高亮与跳动提醒", "Highlight & hop on new messages"),
+                L("后台微信、QQ 等收到新消息时，图标亮起橙红发光底板与右上角红点并轻跳提示。",
+                  "Highlight flashing background apps with an orange glow backdrop, corner badge, and gentle hop."),
+                _prefs.MessageAlert, v => { _prefs.MessageAlert = v; Save(); Build(2); }, save: false, name: "MessageAlertToggle"),
+        };
+        if (_prefs.MessageAlert)
+        {
+            alertRows.Add(SwitchRow(L("Dock 隐藏时自动探头提示", "Peek Dock when hidden"),
+                L("非全屏状态下收到新消息时，自动滑出 Dock 停留约 2.6 秒再收回。",
+                  "Briefly slide out the hidden Dock (~2.6s) on new messages outside full-screen apps."),
+                _prefs.MessagePeek, v => _prefs.MessagePeek = v, name: "MessagePeekToggle"));
+            alertRows.Add(SwitchRow(L("隐藏时保留底边呼吸光条", "Bottom-edge breathing bar when hidden"),
+                L("未查看消息期间在屏幕最底边居中显示极细橙红呼吸光条（鼠标完全穿透，不挡点击）。",
+                  "Keep a thin click-through orange breathing bar along the bottom edge until viewed."),
+                _prefs.MessageEdgeGlow, v => _prefs.MessageEdgeGlow = v, name: "MessageEdgeGlowToggle"));
+        }
+        Card(alertRows.ToArray());
     }
 
     private void BuildAnimationPage()

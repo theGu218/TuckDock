@@ -33,6 +33,9 @@ public class AppSettings
     internal string WatchFolder { get; set; } = "桌面新增";
     public bool Status { get; set; } = true;
     public bool Running { get; set; } = true;
+    public bool MessageAlert { get; set; } = true;
+    internal bool MessagePeek { get; set; } = true;
+    internal bool MessageEdgeGlow { get; set; } = true;
     internal bool AutoOverflow { get; set; } = true;
     internal bool ListOnly { get; set; }
     internal int WidthPercent { get; set; } = 100;
@@ -193,6 +196,9 @@ public class AppSettings
         new("WatchDesktop", s => s.WatchDesktop, (s, v) => s.WatchDesktop = v),
         new("Status", s => s.Status, (s, v) => s.Status = v),
         new("Running", s => s.Running, (s, v) => s.Running = v),
+        new("MessageAlert", s => s.MessageAlert, (s, v) => s.MessageAlert = v),
+        new("MessagePeek", s => s.MessagePeek, (s, v) => s.MessagePeek = v),
+        new("MessageEdgeGlow", s => s.MessageEdgeGlow, (s, v) => s.MessageEdgeGlow = v),
         new("AutoOverflow", s => s.AutoOverflow, (s, v) => s.AutoOverflow = v),
         new("ListOnly", s => s.ListOnly, (s, v) => s.ListOnly = v),
         new("Glass", s => s.Glass, (s, v) => s.Glass = v),

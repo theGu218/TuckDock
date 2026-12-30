@@ -21,12 +21,14 @@ using FilePath = System.IO.Path;
 public partial class DockWindow
 {
     private StatusWindow? _status;
+    private EdgeAlertWindow? _edgeAlert;
     private DateTime? _until;
     private List<AppWindow> _windows = new();
     private string _signature = "";
     private readonly Dictionary<string, (DateTime Stamp, string Path)> _links = new(StringComparer.OrdinalIgnoreCase);
     private readonly FlashTracker _flash = new();
     private readonly Dictionary<IntPtr, long> _lastFlashHopMs = new();
+    private long _lastPeekMs = -10_000;
 
     private static readonly SolidColorBrush AlertDotFill = Freeze(new SolidColorBrush(Color.FromRgb(0xFF, 0x6B, 0x2C)));
     private static readonly SolidColorBrush AlertBadgeFill = Freeze(new SolidColorBrush(Color.FromRgb(0xFF, 0x3B, 0x1D)));
@@ -108,18 +110,59 @@ public partial class DockWindow
 
     private void OnShellFlash(IntPtr hwnd)
     {
-        if (hwnd == IntPtr.Zero) return;
+        if (hwnd == IntPtr.Zero || !Settings.MessageAlert) return;
         var win = _windows.FirstOrDefault(w => w.Handle == hwnd) ?? AppWindow.FromHandle(hwnd);
         if (win == null) return;
         bool isNew = _flash.MarkFlashing(hwnd, AppWindow.ActiveForeground, win.Path, win.OwnerPath, win.Aumid);
         if (isNew)
         {
             RefreshFlashVisuals();
-            TriggerFlashHop(hwnd, win);
+            if (!MaybePeekOnFlash(force: true)) TriggerFlashHop(hwnd, win);
+            SyncEdgeAlert();
             return;
         }
         if (_flash.Contains(hwnd))
-            TriggerFlashHop(hwnd, win);
+        {
+            if (!MaybePeekOnFlash(force: false)) TriggerFlashHop(hwnd, win);
+            SyncEdgeAlert();
+        }
+    }
+
+    private bool MaybePeekOnFlash(bool force)
+    {
+        if (!FlashAlertPolicy.ShouldPeekOnMessage(
+            Settings.MessageAlert, Settings.MessagePeek, AutoHide.Enabled, AutoHide.IsExpanded, AutoHide.IsFullScreen))
+            return false;
+        long now = _launchTime.ElapsedMilliseconds;
+        if (!force && now - _lastPeekMs < 8000) return false;
+        if (!AutoHide.TriggerPeek(FlashAlertPolicy.DefaultPeekMs)) return false;
+        _lastPeekMs = now;
+        // 等待探头滑出基本到位后再触发图标轻跳 2 下，视觉反馈更清晰完整。
+        var hopTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(220) };
+        hopTimer.Tick += (_, _) => {
+            hopTimer.Stop();
+            if (IsLoaded && IsVisible && Settings.MessageAlert && _flash.Count > 0)
+                HopAllFlashingTiles();
+        };
+        hopTimer.Start();
+        return true;
+    }
+
+    private void SyncEdgeAlert()
+    {
+        if (!IsLoaded) return;
+        bool show = FlashAlertPolicy.ShouldShowEdgeGlow(
+            Settings.MessageAlert, Settings.MessageEdgeGlow,
+            _flash.Count > 0, AutoHide.IsExpanded || IsVisible, AutoHide.IsFullScreen);
+        if (!show)
+        {
+            _edgeAlert?.HideAlert();
+            if (!Settings.MessageAlert || _flash.Count == 0) AutoHide.CancelPeek();
+            return;
+        }
+        _edgeAlert ??= new EdgeAlertWindow();
+        bool animate = !_preview && Settings.Motion && SystemParameters.ClientAreaAnimation;
+        _edgeAlert.ShowAlert(animate, Taskbar.DesiredVisible);
     }
 
     private void TriggerFlashHop(IntPtr hwnd, AppWindow win)
@@ -193,7 +236,7 @@ public partial class DockWindow
 
     private bool IsItemFlashing(DockItem item)
     {
-        if (_flash.Count == 0) return false;
+        if (!Settings.MessageAlert || _flash.Count == 0) return false;
         if (item == _more) return OverflowHasFlashing();
         if (item.IsGroup)
             return item.Children != null && DockTree.Leaves(item.Children).Any(leaf => _flash.IsFlashingKey(AppPath(leaf)));
@@ -204,14 +247,14 @@ public partial class DockWindow
         _overflowRunning.Count > 0 || _overflowPins.Any(p => !p.IsGroup && _runningPaths.Contains(AppPath(p)));
 
     private bool OverflowHasFlashing() =>
-        _flash.Count > 0 && (_overflowRunning.Any(r => _flash.IsFlashingKey(r.Path)) || _overflowPins.Any(IsItemFlashing));
+        Settings.MessageAlert && _flash.Count > 0 && (_overflowRunning.Any(r => _flash.IsFlashingKey(r.Path)) || _overflowPins.Any(IsItemFlashing));
 
     internal void SyncTileAlert(Border tile, DockItem item, bool allowRunningDot = false)
     {
         if (DockPanel.GetIsExiting(tile)) return;
         if (tile.Tag is string runPath)
         {
-            SetTileIndicator(tile, running: true, flashing: _flash.IsFlashingKey(runPath), animate: AnimateTiles, Settings.Speed);
+            SetTileIndicator(tile, running: true, flashing: Settings.MessageAlert && _flash.IsFlashingKey(runPath), animate: AnimateTiles, Settings.Speed);
             return;
         }
         if (item != _more && !item.IsGroup && string.IsNullOrWhiteSpace(item.Path)) return;
@@ -227,17 +270,19 @@ public partial class DockWindow
         if (_flash.Count == 0 && _lastFlashHopMs.Count > 0) _lastFlashHopMs.Clear();
         if (!IsLoaded) return;
         bool animate = AnimateTiles;
+        bool alertOn = Settings.MessageAlert;
         for (int i = Math.Max(0, _panel.AfterTools); i < _panel.Children.Count; i++)
         {
             if (_panel.Children[i] is not Border tile || DockPanel.GetIsExiting(tile)) continue;
             if (tile.Tag == _more)
-                SetTileIndicator(tile, OverflowHasRunning(), OverflowHasFlashing(), animate, Settings.Speed);
+                SetTileIndicator(tile, OverflowHasRunning(), alertOn && OverflowHasFlashing(), animate, Settings.Speed);
             else if (tile.Tag is DockItem item)
-                SetTileIndicator(tile, !item.IsGroup && _runningPaths.Contains(AppPath(item)), IsItemFlashing(item), animate, Settings.Speed);
+                SetTileIndicator(tile, !item.IsGroup && _runningPaths.Contains(AppPath(item)), alertOn && IsItemFlashing(item), animate, Settings.Speed);
             else if (tile.Tag is string path)
-                SetTileIndicator(tile, true, _flash.IsFlashingKey(path), animate, Settings.Speed);
+                SetTileIndicator(tile, true, alertOn && _flash.IsFlashingKey(path), animate, Settings.Speed);
         }
         _folder?.RefreshAlerts();
+        SyncEdgeAlert();
     }
 
     private IEnumerable<Border> ToolTiles()
@@ -1354,5 +1399,11 @@ public partial class DockWindow
         timer.Start();
     }
 
-    private void StopExtras() { _status?.Close(); _status = null; }
+    private void StopExtras()
+    {
+        _status?.Close();
+        _status = null;
+        _edgeAlert?.Close();
+        _edgeAlert = null;
+    }
 }

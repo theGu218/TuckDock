@@ -20,6 +20,8 @@ public class AutoHideController : IDisposable
     private bool _disposed;
     private bool _manual;
     private bool _overWindow;
+    private bool _lastFullScreen;
+    private long _peekUntil;
 
     public int IdleHideMs { get; set; } = 60_000;
     public bool RightAligned { get; set; }
@@ -32,8 +34,14 @@ public class AutoHideController : IDisposable
     internal DockMotion? Motion { get; set; }
     internal bool Smart { get; set; }
     public bool IsExpanded => _expanded;
+    internal bool IsFullScreen => _lastFullScreen;
+    internal bool IsPeeking => _peekUntil > 0 && Clock.ElapsedMilliseconds < _peekUntil;
     public event Action? Expanded;
     public Func<bool>? ContactOverride { get; set; }
+    /// <summary>当前是否存在未查看的新消息闪烁提醒，用于探头到期与提前收敛。</summary>
+    internal Func<bool>? HasFlashAlert { get; set; }
+    /// <summary>展开/收起状态或全屏状态变化时通知，供底边呼吸光条同步显隐。</summary>
+    internal Action? OnAlertStateChanged { get; set; }
     /// <summary>当全局鼠标坐标确认已离开 Dock 区域时触发，清理可能因漏收 MouseLeave 而粘滞的悬停态。</summary>
     internal Action? OnPointerOutside { get; set; }
     /// <summary>窗口从隐藏状态展开并显示到屏幕第一帧前触发，供状态栏等提前刷新实时内容。</summary>
@@ -75,10 +83,24 @@ public class AutoHideController : IDisposable
             Animate(true);
             Expanded?.Invoke();
         }
+        OnAlertStateChanged?.Invoke();
     }
+
+    /// <summary>Dock 自动隐藏时因新消息触发短暂停头：非全屏状态下平滑滑出停留约 2.6 秒，期间鼠标滑入即由常规悬停接管。</summary>
+    internal bool TriggerPeek(int durationMs = FlashAlertPolicy.DefaultPeekMs)
+    {
+        if (_disposed || Suspended || !_window.IsLoaded || !Enabled || _manual || _expanded || _lastFullScreen)
+            return false;
+        _peekUntil = Clock.ElapsedMilliseconds + Math.Max(400, durationMs);
+        Expand(playEntrance: true);
+        return true;
+    }
+
+    internal void CancelPeek() => _peekUntil = 0;
 
     public void Collapse()
     {
+        _peekUntil = 0;
         _manual = true;
         Hide(false);
     }
@@ -89,6 +111,7 @@ public class AutoHideController : IDisposable
         _expanded = false;
         if (animate) Animate(false);
         else { Motion?.Stop(); _window.Hide(); }
+        OnAlertStateChanged?.Invoke();
     }
 
     internal void FinishMotion()
@@ -174,13 +197,25 @@ public class AutoHideController : IDisposable
         UpdateOverlap(Preferences?.WindowBackdrop == true && (maximized || ordinary));
         bool covered = DockAvoidance.Dodge(Preferences, Smart, maximized, ordinary, any);
         full &= Preferences?.BlockFullScreen != false;
+        bool fullChanged = _lastFullScreen != full;
+        _lastFullScreen = full;
         over &= Preferences?.KeepHover != false;
-        bool busy = ContactOverride?.Invoke() == true;
+        if (over || full) _peekUntil = 0;
+        bool hasAlert = HasFlashAlert?.Invoke() == true;
+        bool wasPeeking = _peekUntil > 0;
+        bool peeking = FlashAlertPolicy.ShouldKeepPeekAlive(now, _peekUntil, full, _manual, hasAlert);
         int delay = DockAvoidance.DelayFor(Preferences, any, Smart ? 800 : IdleHideMs);
+        if (wasPeeking && !peeking)
+        {
+            _peekUntil = 0;
+            if (!over && !edge) _policy.Expire(now, delay);
+        }
+        bool busy = ContactOverride?.Invoke() == true || peeking;
         bool show = _policy.Show(now, _expanded, edge, over, busy,
             _manual || covered, full, delay, Preferences?.EdgeMs ?? 150);
         if (!_expanded && Motion?.Active == true && over && !full) show = true;
         if (show) Expand(); else if (full || Motion?.Active != true) Hide(!full);
+        if (fullChanged) OnAlertStateChanged?.Invoke();
     }
 
     private Size ScreenSizeDips()

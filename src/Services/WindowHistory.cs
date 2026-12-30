@@ -148,3 +148,21 @@ internal sealed class FlashTracker
 
     internal bool Contains(IntPtr hwnd) => _flashing.ContainsKey(hwnd);
 }
+
+/// <summary>隐藏态新消息提醒策略（自动探头与底边呼吸光条），独立为纯逻辑以便单元测试。</summary>
+internal static class FlashAlertPolicy
+{
+    internal const int DefaultPeekMs = 2600;
+
+    internal static bool ShouldPeekOnMessage(
+        bool alertEnabled, bool peekEnabled, bool autoHideEnabled, bool dockExpanded, bool fullScreen) =>
+        alertEnabled && peekEnabled && autoHideEnabled && !dockExpanded && !fullScreen;
+
+    internal static bool ShouldShowEdgeGlow(
+        bool alertEnabled, bool edgeGlowEnabled, bool hasFlashing, bool dockVisibleOrExpanded, bool fullScreen) =>
+        alertEnabled && edgeGlowEnabled && hasFlashing && !dockVisibleOrExpanded && !fullScreen;
+
+    internal static bool ShouldKeepPeekAlive(
+        long nowMs, long peekUntilMs, bool fullScreen, bool manualCollapsed, bool hasFlashing) =>
+        peekUntilMs > 0 && nowMs < peekUntilMs && !fullScreen && !manualCollapsed && hasFlashing;
+}

@@ -6,6 +6,8 @@ internal sealed class DockAvoidance
     private long? _edgeSince;
     private long _contact;
     internal void Reset(long now) { _edgeSince = null; _contact = now; }
+    /// <summary>让停留倒计时立刻到期（用于消息自动探头结束后无缝收回，避免再多等一轮 IdleMs）。</summary>
+    internal void Expire(long now, int delay) { _edgeSince = null; _contact = now - delay; }
 
     internal static bool Overlaps(AreaRect a, AreaRect b) =>
         a.Left < b.Right && a.Right > b.Left && a.Top < b.Bottom && a.Bottom > b.Top;

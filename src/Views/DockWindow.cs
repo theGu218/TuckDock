@@ -75,6 +75,8 @@ public partial class DockWindow : Window
             else if (!_panel.HasPointer && !_panel.IsMouseOver) FlushPendingWindowSync();
         };
         AutoHide.OnWindowOverlapChanged = _ => RefreshSurface();
+        AutoHide.HasFlashAlert = () => Settings?.MessageAlert == true && _flash.Count > 0;
+        AutoHide.OnAlertStateChanged = SyncEdgeAlert;
         // 非模态设置/搜索窗仅在当前前台激活时才保持 Dock；被全屏或最大化应用盖住后立刻放行下沉。
         AutoHide.ContactOverride = () => _panel.IsMouseCaptureWithin || _appCenter != null || _previewPanel != null ||
             (_panel.HasPointer && Settings.KeepHover) || (_dragged != null && Settings.KeepDrag) || _menu ||
@@ -122,6 +124,7 @@ public partial class DockWindow : Window
         IsVisibleChanged += (_, _) => {
             if (!IsVisible) _transitions.FinishImmediately();
             if (_flash.Count > 0) RefreshFlashVisuals();
+            SyncEdgeAlert();
         };
         Loaded += (_, _) => {
             if (!_preview)
@@ -353,6 +356,7 @@ public partial class DockWindow : Window
         ArrangeApps();
         foreach (Border tile in _panel.Children) DockPanel.PrepareTile(tile);
         RefreshFlashVisuals();
+        SyncEdgeAlert();
         _panel.BindHover(Settings);
         _panel.InvalidateVisual();
         UpdateLayout();
