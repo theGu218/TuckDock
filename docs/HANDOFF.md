@@ -1,7 +1,7 @@
 # TuckDock 项目交接文档
 
-> **交接日期**：2026-12-29  
-> **当前正式版**：**`v1.4.2`**（原子重构提交 `aa35e8c`、`0272cf5`、`2f1f63e`、`b1168b2`，Tag `v1.4.2`，全线 CI 绿灯）  
+> **交接日期**：2026-12-30  
+> **当前正式版**：**`v1.4.3`**（原子提交 `c798be3`、`c659613`、`13e7459`、`1322445`，Tag `v1.4.3`，全线 CI 绿灯）  
 > **技术栈**：C# 12 / WPF / `.NET Framework 4.8`（零第三方运行时依赖，AnyCPU / `Prefer32Bit=false`）  
 > **仓库目录**：`D:\deepseek_harness\desktop\tuckdock`（分支 `main`，远端 [theGu218/TuckDock](https://github.com/theGu218/TuckDock)）
 
@@ -22,7 +22,7 @@
 
 ---
 
-## 二、版本演进与当前全部核心能力（`v1.0.0` → `v1.4.2`）
+## 二、版本演进与当前全部核心能力（`v1.0.0` → `v1.4.3`）
 
 | 版本 | 核心交付内容 | 关键提交 |
 | --- | --- | --- |
@@ -37,6 +37,7 @@
 | **`v1.4.0`** | 状态栏呼出首帧前实时刷新时间与状态（常显 1 秒校对）；开始按钮改走任务栏原生 `SC_TASKLIST` 绕开管理员前台 UIPI 与游戏禁 Win 键并延后系统浮层至鼠标路由收尾；顶层窗口事件钩子实现 ~90ms 秒级响应（策略 1 悬停刷新与固定项原地更新）；Dock 局部增量更新与图标入退场/重排/小白点平滑过渡动效（方案 A）；由 GitHub Actions 自动打包发布 | `f7500ab`、`6fa42c4`、`de8c2ed`、`c6d1b82` |
 | **`v1.4.1`** | 修复 `DockPanel.SlotFactor` 未带 `AffectsParentMeasure/Arrange` 导致新开图标重叠挤压与右缘裁切的问题，加固入场并发防打断与隐藏收尾；临时运行区改为按首次开启顺序稳定排列、新开应用追加最右 | `4560ac5`、`2a9ecbd` |
 | **`v1.4.2`** | 核心代码轻量化精简（功能 100% 不变）：统一跨文件 Win32 声明与系统工具至 `NativeMethods.cs`；删除 5 个零调用死方法并合并 7 个超碎小文件（`src/` 67 → 61 文件，净减 873 行）；`AppSettings` 配置读写表驱动化；`SettingsTheme` 共用冻结画刷与控件工厂精简应用中心与设置页 UI 样板 | `aa35e8c` → `b1168b2` |
+| **`v1.4.3`** | 单/多窗口点击一键最小化（冷却缩至 180ms + 多窗一键收起与恢复最近窗口）及同目录版本化启动器同名归并（微信 4.x 等）；接入 `RegisterShellHookWindow`（`HSHELL_FLASH`）实现零轮询新消息提醒（橙红发光圆角底板 + 右上角红橙未读角标 + 2 连轻跳，文件夹与 `+N` 同步）；新增隐藏态 2.6 秒自动探头 + 底边鼠标穿透呼吸光条（`EdgeAlertWindow`，全屏自动静默）及设置页三项独立开关 | `c798be3` → `1322445` |
 
 ---
 
@@ -72,11 +73,11 @@
 ## 五、常用本地构建、测试与发版命令
 
 ```powershell
-# 1) 隔离 Medium 完整性目录编译 + 143 项单元测试
+# 1) 隔离 Medium 完整性目录编译 + 146 项单元测试
 $tmp = Join-Path $env:TEMP 'TuckDock-dev-check'
 $env:TUCKDOCK_OUTPUT = $tmp
 powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
-powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\run-tests.ps1   # 当前基准：PASSED: 143  FAILED: 0
+powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\run-tests.ps1   # 当前基准：PASSED: 146  FAILED: 0
 
 # 2) 核心窗口 UI 探针（不碰用户真实桌面与配置）
 $exe = Join-Path $tmp 'TuckDock.exe'

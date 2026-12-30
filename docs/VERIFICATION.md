@@ -1,5 +1,18 @@
 # 验证记录
 
+## 2026-12-30 · v1.4.3 正式版验证（点击一键最小化、版本化启动器归并、新消息强提醒与隐藏态探头/底边呼吸光条）
+
+- **原子提交 1（单/多窗口点击收起优化 + 版本化启动器同名归并）**：`c798be3` — [CI Run 52728083140](https://github.com/theGu218/TuckDock/actions/runs/52728083140) `success`
+  - 单测 `144/144`（新增 `v1.4.3 VersionedLauncher_SameNameMatching` 与 180ms 已有窗口冷却断言）、`probe/windows.ps1` `17/17`、`probe/preview.ps1` `95/95` PASS。
+- **原子提交 2（`RegisterShellHookWindow` / `HSHELL_FLASH` 新消息闪烁监听与橙色提醒）**：`c659613` — [CI Run 52730607881](https://github.com/theGu218/TuckDock/actions/runs/52730607881) `success`
+  - 单测 `145/145`（新增 `v1.4.3 FlashTracker_MarkMatchAndClear`）、真实 Win32 `FlashWindowEx` 隐藏态端到端探针 `14/14` PASS、`probe/windows.ps1` `17/17`、`probe/preview.ps1` `95/95`、`probe/keyclick.ps1` `4/4` PASS。
+- **原子提交 3（橙红发光圆角底板 + 右上角红橙未读角标 + 来消息 2 连轻跳）**：`13e7459` — [CI Run 52760126829](https://github.com/theGu218/TuckDock/actions/runs/52760126829) `success`
+  - 单测 `145/145`、真实 Win32 `FlashWindowEx` 探针 `14/14`（校验 `AlertBackdrop` ZIndex=-1、`AlertBadge` ZIndex=2 与 `Children[0]` 图标本体不变）、`probe/windows.ps1` `17/17`、`probe/preview.ps1` `95/95`、`probe/keyclick.ps1` `4/4` PASS。
+- **原子提交 4（隐藏态 2.6s 自动探头 + 鼠标穿透底边呼吸光条 `EdgeAlertWindow` + 设置页三项开关）**：`1322445` — [CI Run 52761055661](https://github.com/theGu218/TuckDock/actions/runs/52761055661) `success`
+  - 单元测试：**`PASSED: 146  FAILED: 0`**（新增 `v1.4.3 MessageAlert_SettingsAndPolicy`）；
+  - 真实 Win32 `FlashWindowEx` 端到端探针：**19/19 PASS**（覆盖隐藏态自动探头、底边光条自动显隐、Win32 点击穿透扩展样式 `0x080000A0` 与切回前台/关闭清理）；
+  - 全套核心 UI 回归探针：`probe/windows.ps1` **17/17**、`probe/preview.ps1` **95/95**、`probe/settings.ps1` **10/10**、`probe/settings-modal.ps1` **15/15**、`probe/keyclick.ps1` **4/4** 全通过；用户本机现场实机试用确认通过。
+
 ## 2026-12-29 · v1.4.2 补丁验证（核心源码轻量化精简与结构重构，净减 873 行、67 → 61 文件）
 
 - **原子提交 1（统一跨文件 Win32 声明与重复系统工具）**：`aa35e8c` — [CI Run 52446197279](https://github.com/theGu218/TuckDock/actions/runs/52446197279) `success`
