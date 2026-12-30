@@ -163,8 +163,16 @@ internal static class ShortcutExport
         if (string.IsNullOrWhiteSpace(key)) return false;
         if (key!.StartsWith("aumid:", StringComparison.OrdinalIgnoreCase))
             return !string.IsNullOrEmpty(aumid) && aumid.Equals(key.Substring(6), StringComparison.OrdinalIgnoreCase);
-        return windowPath.Equals(key, StringComparison.OrdinalIgnoreCase) ||
-               (!string.IsNullOrEmpty(ownerPath) && ownerPath.Equals(key, StringComparison.OrdinalIgnoreCase));
+        if (windowPath.Equals(key, StringComparison.OrdinalIgnoreCase) ||
+            (!string.IsNullOrEmpty(ownerPath) && ownerPath.Equals(key, StringComparison.OrdinalIgnoreCase)))
+            return true;
+        // 外层启动器壳拉起同安装目录树下的版本化同名主程序并退出后（如 Weixin\Weixin.exe -> Weixin\4.0.x\Weixin.exe），
+        // 父进程链已断开，按“同独立安装目录树 + 相同可执行文件名”安全归并，避免重复图标及点击无法最小化。
+        if (key.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) &&
+            windowPath.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) &&
+            Path.GetFileName(key).Equals(Path.GetFileName(windowPath), StringComparison.OrdinalIgnoreCase))
+            return IsSameInstallTree(key, windowPath) || IsSameInstallTree(windowPath, key);
+        return false;
     }
 
     /// <summary>

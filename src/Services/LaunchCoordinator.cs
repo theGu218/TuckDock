@@ -23,7 +23,10 @@ internal sealed class LaunchCoordinator
         if (!force && _recent.TryGetValue(key, out var last))
         {
             long elapsed = now - last.Time;
-            if (elapsed < 800 || (last.Starting && !window && elapsed < (background ? 8000 : 3000)))
+            // 冷启动仍保留 800ms / 3s / 8s 防重入；已打开窗口的来回切换仅保留 180ms 硬件防误双击，
+            // 避免用户点开窗口后短时间内再次点击收起时被吞击。
+            int cooldown = window ? 180 : 800;
+            if (elapsed < cooldown || (last.Starting && !window && elapsed < (background ? 8000 : 3000)))
                 return LaunchAction.Wait;
         }
         if (!force && mode != LaunchMode.Always)

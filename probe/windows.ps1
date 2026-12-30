@@ -90,10 +90,12 @@ public class Demo {
     Wait-Frames 160
     Confirm-Behavior ($foreground.GetValue($null) -eq $target) 'Clicking second card selects the exact matching title'
     Confirm-Behavior ($thumbs.GetValue($view) -eq 0 -and !$preview.GetValue($dock)) 'Closing unregisters all thumbnails'
-    $type.GetMethod('OpenApp',$flags).Invoke($dock,@($item.PSObject.BaseObject,$tile.PSObject.BaseObject,$false))
+    $sampleType=$original[0].GetType()
+    $isMinimized=$sampleType.GetMethod('IsIconic',$static)
+    $type.GetMethod('ShowWindows',$flags).Invoke($dock,@($tile.PSObject.BaseObject,$original,$false))
     Wait-Frames 200
     $view=$preview.GetValue($dock)
-    Confirm-Behavior ($view.IsVisible -and $foreground.GetValue($null) -eq $target) 'Click on foreground app opens choices without minimizing'
+    Confirm-Behavior ($view.IsVisible -and $foreground.GetValue($null) -eq $target) 'Click-opened preview keeps foreground intact'
     $outside=$panelType.GetField('_outside',$flags).GetValue($view)
     $check=$outside.GetType().GetMethod('CheckTarget',$flags)
     foreach($button in 1,2){ $check.Invoke($outside,@($target,[int]$button)) }
@@ -114,16 +116,20 @@ public class Demo {
     $null=$other.Activate()
     Wait-Frames 160
     Confirm-Behavior ($foreground.GetValue($null) -eq [Windows.Interop.WindowInteropHelper]::new($other).Handle) 'Separate foreground for recent-window check'
-    $sampleType=$original[0].GetType()
     $lastHandle=$handle.GetValue($original[0])
     $null=$sampleType.GetMethod('ShowWindowAsync',$static).Invoke($null,@($lastHandle,[int]6))
     Wait-Frames 180
-    $isMinimized=$sampleType.GetMethod('IsIconic',$static)
     Confirm-Behavior ($isMinimized.Invoke($null,@($lastHandle))) 'Most recent sample is minimized'
     $type.GetMethod('OpenApp',$flags).Invoke($dock,@($item.PSObject.BaseObject,$tile.PSObject.BaseObject,$false))
     Wait-Frames 180
     Confirm-Behavior ($foreground.GetValue($null) -eq $lastHandle -and !$isMinimized.Invoke($null,@($lastHandle))) 'Single click restores the recently used window'
     $other.Close()
+    $type.GetMethod('OpenApp',$flags).Invoke($dock,@($item.PSObject.BaseObject,$tile.PSObject.BaseObject,$false))
+    Wait-Frames 200
+    Confirm-Behavior ($isMinimized.Invoke($null,@($handle.GetValue($original[0]))) -and $isMinimized.Invoke($null,@($handle.GetValue($original[1])))) 'Click on foreground multiwindow app minimizes all its windows'
+    $type.GetMethod('OpenApp',$flags).Invoke($dock,@($item.PSObject.BaseObject,$tile.PSObject.BaseObject,$false))
+    Wait-Frames 220
+    Confirm-Behavior ($foreground.GetValue($null) -eq $lastHandle -and !$isMinimized.Invoke($null,@($lastHandle))) 'Clicking minimized multiwindow app restores the recently used window'
     $dock.Settings.GetType().GetProperty('ListOnly',$flags).SetValue($dock.Settings,$true)
     $tile.RaiseEvent($enter)
     Wait-Frames 560

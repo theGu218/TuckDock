@@ -362,7 +362,8 @@ internal static class TestRunner
             Assert(gate.Decide(app, 0, false, false) == LaunchAction.Start, "首次启动");
             Assert(gate.Decide(app.ToLowerInvariant(), 600, false, false) == LaunchAction.Wait, "跨入口去重");
             Assert(gate.Decide(app, 900, true, false) == LaunchAction.Activate, "窗口优先");
-            Assert(gate.Decide(app, 1400, true, false) == LaunchAction.Wait, "避免刚激活就最小化");
+            Assert(gate.Decide(app, 1020, true, false) == LaunchAction.Wait, "180ms 内硬件防误双击");
+            Assert(gate.Decide(app, 1200, true, false) == LaunchAction.Activate, "超过 180ms 再次点击立即响应最小化/切换");
             Assert(gate.Decide("A.url", 0, false, false) == LaunchAction.Start &&
                    gate.Decide("B.url", 5, false, false) == LaunchAction.Start, "不同游戏");
             Assert(gate.Decide("A.url", 400, false, false) == LaunchAction.Wait, "相同入口防连点");
@@ -957,6 +958,7 @@ internal static class TestRunner
         Run("v1.4.0 WindowSync_EventFilterAndStrategy1", WindowSyncEventFilterAndStrategy1);
         Run("v1.4.0 DockTransition_SlotWidthAndCurves", DockTransitionSlotWidthAndCurves);
         Run("v1.4.1 RunningOrder_StableAppendAndReopen", RunningOrderStableAppendAndReopen);
+        Run("v1.4.3 VersionedLauncher_SameNameMatching", VersionedLauncherSameNameMatching);
 
         Console.WriteLine();
         Console.WriteLine($"PASSED: {_passed}  FAILED: {_failed}");
@@ -2705,5 +2707,25 @@ internal static class TestRunner
         Assert(string.Join("|", order) == @"C:\A.exe|C:\C.exe", "关闭中间应用后剩余顺序稳定");
         order = WindowSyncPolicy.StabilizeRunningOrder(order, new[] { @"C:\B.exe", @"C:\C.exe", @"C:\A.exe" });
         Assert(string.Join("|", order) == @"C:\A.exe|C:\C.exe|C:\B.exe", "重新打开的应用应追加到末尾");
+    }
+
+    private static void VersionedLauncherSameNameMatching()
+    {
+        // 外层启动器壳退出后（ownerPath 为空），同独立安装目录下版本化子目录中的同名主程序应稳定归并。
+        const string outerWeixin = @"C:\Program Files\Tencent\Weixin\Weixin.exe";
+        const string innerWeixin = @"C:\Program Files\Tencent\Weixin\4.0.3.22\Weixin.exe";
+        Assert(ShortcutExport.MatchesAppKey(outerWeixin, innerWeixin, "", ""),
+            "外层启动器退出后应仍能匹配子目录同名主程序");
+        Assert(ShortcutExport.MatchesAppKey(innerWeixin, outerWeixin, "", ""),
+            "固定版本子目录主程序也应兼容外层同名路径");
+
+        // 同非公共目录但可执行文件名不同（如用户自建 D:\Tools 下的两个独立软件）绝不得误合并。
+        Assert(!ShortcutExport.MatchesAppKey(@"D:\Tools\7zFM.exe", @"D:\Tools\Sub\other.exe", "", ""),
+            "不同可执行文件名在无父进程归属时绝不得误合并");
+
+        // 公共目录（桌面/根目录）即使同名也绝不得跨目录误合并。
+        string desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+        Assert(!ShortcutExport.MatchesAppKey(Path.Combine(desktop, "Weixin.exe"), Path.Combine(desktop, "Sub", "Weixin.exe"), "", ""),
+            "公共桌面目录即使同名也绝不得误合并");
     }
 }

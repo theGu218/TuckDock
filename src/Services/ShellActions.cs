@@ -332,20 +332,23 @@ internal sealed class AppWindow
         return result;
     }
 
+    internal bool IsMinimized => Live && IsIconic(Handle);
+
+    internal ActivateResult Minimize()
+    {
+        if (!Live) return ActivateResult.Closed;
+        if (IsIconic(Handle)) return ActivateResult.Minimized;
+        bool elevated = IsHigherIntegrity();
+        ShowWindowAsync(Handle, 6);
+        return elevated ? ActivateResult.ElevatedBlocked : ActivateResult.Minimized;
+    }
+
     internal ActivateResult Activate(bool toggle = true)
     {
         if (!Live) return ActivateResult.Closed;
         bool elevated = IsHigherIntegrity();
         if (GetForegroundWindow() == Handle && !IsIconic(Handle))
-        {
-            if (toggle)
-            {
-                ShowWindowAsync(Handle, 6);
-                if (elevated) return ActivateResult.ElevatedBlocked;
-                return ActivateResult.Minimized;
-            }
-            return ActivateResult.Activated;
-        }
+            return toggle ? Minimize() : ActivateResult.Activated;
         if (IsIconic(Handle)) ShowWindowAsync(Handle, 9);
         bool ok = SetForegroundWindow(Handle);
         if (!ok || GetForegroundWindow() != Handle || IsIconic(Handle))

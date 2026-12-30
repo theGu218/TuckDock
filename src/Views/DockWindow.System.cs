@@ -801,9 +801,13 @@ public partial class DockWindow
         if (windows.Count > 1)
         {
             if (_feedback != null) _feedback.IsOpen = false;
+            var fg = AppWindow.Foreground;
+            // 只有存在属于本应用且未最小化的前台窗口时才一键收起；
+            // 若窗口都已最小化（即使系统仍把最小化窗留在 Foreground），再次点击应恢复最近使用的窗口。
+            bool fgActive = windows.Any(w => w.Handle == fg && !w.IsMinimized);
             var history = _foreground?.History ?? new WindowHistory();
-            var next = history.Choose(windows.Select(w => w.Handle).ToArray(), AppWindow.Foreground);
-            if (next == IntPtr.Zero) ShowWindows(tile, windows, false);
+            var next = history.Choose(windows.Select(w => w.Handle).ToArray(), fgActive ? fg : IntPtr.Zero);
+            if (next == IntPtr.Zero) MinimizeWindows(windows, item.Name, tile, fg);
             else ActivateWindow(windows.First(w => w.Handle == next), item.Name, tile, toggle: false);
             return;
         }
@@ -874,6 +878,28 @@ public partial class DockWindow
                 if (IsLoaded) Tick();
             };
             refresh.Start();
+        }
+    }
+
+    private void MinimizeWindows(List<AppWindow> windows, string name, Border tile, IntPtr foreground)
+    {
+        ClosePreview();
+        int minimized = 0, blocked = 0;
+        // 先最小化后台窗口、最后最小化当前前台窗口，避免前台窗收起瞬间把焦点让给同应用后台窗而污染最近使用历史。
+        foreach (var win in windows.OrderBy(w => w.Handle == foreground ? 1 : 0))
+        {
+            if (win.IsMinimized) continue;
+            var r = win.Minimize();
+            if (r == ActivateResult.Minimized) minimized++;
+            else if (r == ActivateResult.ElevatedBlocked) blocked++;
+        }
+        if (foreground != IntPtr.Zero) _foreground?.History.Visit(foreground);
+        if (blocked > 0 && minimized == 0 && IsVisible)
+        {
+            string label = string.IsNullOrWhiteSpace(name) ? windows[0].Title : name;
+            ShowFeedback(L(
+                $"{label} 以管理员身份运行，受系统安全限制无法从 Dock 直接最小化",
+                $"{label} is running as administrator and cannot be minimized from the Dock."), tile, 2800);
         }
     }
 
