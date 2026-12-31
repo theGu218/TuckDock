@@ -79,7 +79,7 @@ public partial class DockWindow : Window
         AutoHide.OnAlertStateChanged = SyncEdgeAlert;
         // 非模态设置/搜索窗仅在当前前台激活时才保持 Dock；被全屏或最大化应用盖住后立刻放行下沉。
         AutoHide.ContactOverride = () => _panel.IsMouseCaptureWithin || _appCenter != null || _previewPanel != null ||
-            (_panel.HasPointer && Settings.KeepHover) || (_dragged != null && Settings.KeepDrag) || _menu ||
+            (_panel.HasPointer && Settings.KeepHover) || ((_dragged != null || _liveDrag != null) && Settings.KeepDrag) || _menu ||
             Application.Current.Windows.Cast<Window>().Any(w => w.IsVisible && w.WindowState != WindowState.Minimized &&
                 ((w is SettingsWindow or SearchWindow && w.IsActive) || (w is FolderWindow && Settings.KeepFolder)));
         if (!_preview) Microsoft.Win32.SystemEvents.UserPreferenceChanged += ThemeChanged;
@@ -104,8 +104,11 @@ public partial class DockWindow : Window
             _folder.Dismiss();
         };
         PreviewMouseMove += (_, e) => {
-            if (_dragged == null && !_menu && e.LeftButton == MouseButtonState.Released)
+            if (_dragged == null && _liveDrag == null && !_menu && e.LeftButton == MouseButtonState.Released)
                 _panel.TrackPointer(e.GetPosition(_panel));
+        };
+        PreviewKeyDown += (_, e) => {
+            if (_liveDrag != null && e.Key == Key.Escape) { e.Handled = true; CancelLiveDrag(); }
         };
         MouseLeave += (_, _) => {
             _panel.LeavePointer();
@@ -122,7 +125,7 @@ public partial class DockWindow : Window
         };
         SizeChanged += (_, _) => { AutoHide.PositionAtBottom(); ApplyGlass(this, AutoHide.IsOverWindow); };
         IsVisibleChanged += (_, _) => {
-            if (!IsVisible) _transitions.FinishImmediately();
+            if (!IsVisible) { CancelLiveDrag(); _transitions.FinishImmediately(); }
             if (_flash.Count > 0) RefreshFlashVisuals();
             SyncEdgeAlert();
         };

@@ -220,3 +220,37 @@ internal sealed class MinimizedBatchTracker
         if (!string.IsNullOrWhiteSpace(appKey)) _batches.Remove(appKey);
     }
 }
+
+/// <summary>主栏图标实时左右拖动重排与外部拖放落点计算的纯数学函数。</summary>
+internal static class DockDragMath
+{
+    internal static int ComputeSlotIndex(double draggedCenterX, double firstSlotLeft, double pitch, int count)
+    {
+        if (count <= 1 || pitch <= 0) return 0;
+        int raw = (int)Math.Floor((draggedCenterX - firstSlotLeft) / pitch);
+        return Math.Max(0, Math.Min(count - 1, raw));
+    }
+
+    internal static int NearestInsertIndex(double pointerX, IReadOnlyList<(double Left, double Width)> tileBounds)
+    {
+        for (int i = 0; i < tileBounds.Count; i++)
+        {
+            double mid = tileBounds[i].Left + tileBounds[i].Width * 0.5;
+            if (pointerX < mid) return i;
+        }
+        return tileBounds.Count;
+    }
+
+    internal static bool ReorderInPlace<T>(IList<T> items, int fromIndex, int toIndex)
+    {
+        if (fromIndex < 0 || fromIndex >= items.Count || toIndex < 0 || toIndex >= items.Count || fromIndex == toIndex)
+            return false;
+        T moved = items[fromIndex];
+        items.RemoveAt(fromIndex);
+        items.Insert(toIndex, moved);
+        return true;
+    }
+
+    internal static bool ShouldHandoffExternal(double pointerY, double panelTop, double panelHeight, double threshold = 48.0) =>
+        pointerY < panelTop - threshold || pointerY > panelTop + panelHeight + threshold;
+}

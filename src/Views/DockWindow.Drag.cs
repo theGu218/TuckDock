@@ -21,11 +21,56 @@ public partial class DockWindow
     private List<DockItem>? _undoCatalog;
     private DockItem? _dragged;
     private List<DockItem>? _source;
+    private LiveDragState? _liveDrag;
     private Border? _hint;
     private DateTime _hover;
-    internal bool Editing => _dragged != null || _catalogDrag != null || _menu;
+    internal bool Editing => _dragged != null || _liveDrag != null || _catalogDrag != null || _menu;
     private bool _center;
     private readonly List<(string From, string To)> _moves = new();
+
+    private static readonly SolidColorBrush LiveMergeFill = FreezeDragBrush(Color.FromArgb(0x55, 0x87, 0xCE, 0xFA));
+    private static SolidColorBrush FreezeDragBrush(Color c) { var b = new SolidColorBrush(c); b.Freeze(); return b; }
+
+    private sealed class LiveDragState
+    {
+        internal readonly Border Tile;
+        internal readonly DockItem Item;
+        internal readonly bool IsRunning;
+        internal readonly double GrabOffsetX;
+        internal readonly double BaseSize;
+        internal readonly double Pitch;
+        internal readonly int StartPanelIndex;
+        internal readonly int ZoneStart;
+        internal readonly int ZoneCount;
+        internal readonly double TargetOpacity;
+        internal readonly TranslateTransform Move = new();
+        internal readonly ScaleTransform Scale = new(1.08, 1.08);
+        internal readonly DispatcherTimer DwellTimer = new() { Interval = TimeSpan.FromMilliseconds(75) };
+        internal int CurrentPanelIndex;
+        internal Border? MergeTile;
+        internal DockItem? MergeTarget;
+        internal DateTime MergeSince;
+        internal double MergeAnchorX;
+        internal int? PinInsertIndex;
+        internal Border? PinHintTile;
+        internal bool HandedOff;
+
+        internal LiveDragState(Border tile, DockItem item, bool isRunning, double grabOffsetX,
+            double baseSize, double pitch, int startPanelIndex, int zoneStart, int zoneCount, double targetOpacity)
+        {
+            Tile = tile;
+            Item = item;
+            IsRunning = isRunning;
+            GrabOffsetX = grabOffsetX;
+            BaseSize = baseSize;
+            Pitch = pitch;
+            StartPanelIndex = CurrentPanelIndex = startPanelIndex;
+            ZoneStart = zoneStart;
+            ZoneCount = zoneCount;
+            TargetOpacity = targetOpacity;
+            Move.Y = -5;
+        }
+    }
 
     private void UndoLastEdit()
     {
@@ -401,6 +446,34 @@ public partial class DockWindow
                     new Thickness(x < .5 ? 3 : 0, 0, x < .5 ? 0 : 3, 0);
                 tile.Background = merge != null ? Brushes.LightSkyBlue : DockPanel.HitSurface;
             }
+            else if (list == _items && _panel.Children.Count > _panel.AfterTools)
+            {
+                // 落点位于主栏固定区图标间的 8px 缝隙内时，按横坐标匹配最近插入位，避免被甩到末尾；
+                // 落在固定区外侧（如底板空白边缘或工具区）时保持默认追加至末尾。
+                var pins = VisiblePinnedTiles();
+                if (pins.Count > 0)
+                {
+                    double pitch = _panel.BaseSize + _panel.Spacing;
+                    double px = e.GetPosition(_panel).X;
+                    double firstLeft = pins[0].PanelIndex * pitch;
+                    double lastRight = pins[pins.Count - 1].PanelIndex * pitch + _panel.BaseSize;
+                    if (px >= firstLeft && px <= lastRight)
+                    {
+                        var bounds = pins.Select(p => (p.PanelIndex * pitch, _panel.BaseSize)).ToList();
+                        int visInsert = DockDragMath.NearestInsertIndex(px, bounds);
+                        index = MapVisiblePinInsertToItemsIndex(pins, visInsert);
+                        Border cueTile = visInsert < pins.Count ? pins[visInsert].Tile : pins[pins.Count - 1].Tile;
+                        bool onLeft = visInsert < pins.Count;
+                        if (_hint != cueTile) ClearHint();
+                        _hint = cueTile;
+                        cueTile.BorderBrush = Brushes.DeepSkyBlue;
+                        cueTile.BorderThickness = new Thickness(onLeft ? 3 : 0, 0, onLeft ? 0 : 3, 0);
+                        cueTile.Background = DockPanel.HitSurface;
+                    }
+                    else ClearHint();
+                }
+                else ClearHint();
+            }
             else ClearHint();
             e.Effects = effect;
             if (!drop) return;
@@ -422,11 +495,44 @@ public partial class DockWindow
         host.Drop += (_, e) => Handle(e, true);
     }
 
+    private List<(Border Tile, DockItem Item, int PanelIndex)> VisiblePinnedTiles()
+    {
+        var result = new List<(Border, DockItem, int)>();
+        int start = Math.Max(0, _panel.AfterTools);
+        for (int i = start; i < _panel.Children.Count; i++)
+        {
+            if (_panel.Children[i] is not Border t || DockPanel.GetIsExiting(t)) continue;
+            if (t.Tag is DockItem item && item != _more) result.Add((t, item, i));
+            else if (t.Tag is string || t.Tag == _more) break;
+        }
+        return result;
+    }
+
+    private int MapVisiblePinInsertToItemsIndex(List<(Border Tile, DockItem Item, int PanelIndex)> pins, int visInsert)
+    {
+        if (pins.Count == 0) return _items.Count;
+        if (visInsert <= 0)
+        {
+            int idx = _items.IndexOf(pins[0].Item);
+            return idx >= 0 ? idx : 0;
+        }
+        if (visInsert >= pins.Count)
+        {
+            int idx = _items.IndexOf(pins[pins.Count - 1].Item);
+            return idx >= 0 ? idx + 1 : _items.Count;
+        }
+        int nextIdx = _items.IndexOf(pins[visInsert].Item);
+        return nextIdx >= 0 ? nextIdx : _items.Count;
+    }
+
     private void BindDrag(Border tile, DockItem item, List<DockItem> list, Action click) =>
-        BindPress(tile, click, () => BeginDrag(tile, item, list));
+        BindPress(tile, click, _ => BeginDrag(tile, item, list));
+
+    private void BindLiveDrag(Border tile, DockItem item, bool isRunning, Action click) =>
+        BindPress(tile, click, grabOffsetX => BeginLiveDrag(tile, item, isRunning, grabOffsetX));
 
     // 在固定的入口坐标系里判断位移。鼠标捕获丢失、拖动或取消后，松手都不能再启动应用。
-    private static void BindPress(Border tile, Action click, Action? drag = null)
+    private static void BindPress(Border tile, Action click, Action<double>? drag = null)
     {
         Point? origin = null;
         tile.MouseLeftButtonDown += (_, e) => {
@@ -437,9 +543,10 @@ public partial class DockWindow
         tile.MouseMove += (_, e) => {
             if (!origin.HasValue || e.LeftButton != MouseButtonState.Pressed ||
                 (e.GetPosition(tile) - origin.Value).Length < 6) return;
+            double grabX = origin.Value.X;
             origin = null;
             tile.ReleaseMouseCapture();
-            drag?.Invoke();
+            drag?.Invoke(grabX);
         };
         tile.MouseLeftButtonUp += (_, e) => {
             if (!origin.HasValue) return;
@@ -450,16 +557,398 @@ public partial class DockWindow
         };
     }
 
+    /// <summary>
+    /// 主栏内图标实时左右跟手拖动：当前图标轻微浮起跟随鼠标，邻居实时平滑让位；
+    /// 刻意停在邻居正中央 >=420ms 才触发合并/归档，垂直拉离主栏 >48px 无缝交接给外部导出拖拽。
+    /// </summary>
+    private void BeginLiveDrag(Border tile, DockItem item, bool isRunning, double grabOffsetX)
+    {
+        if (_liveDrag != null || _dragged != null) return;
+        _transitions.FinishImmediately();
+        ClosePreview();
+        _folder?.Dismiss();
+        _panel.ClearPointer();
+
+        int idx = _panel.Children.IndexOf(tile);
+        if (idx < 0) return;
+
+        int zoneStart, zoneCount;
+        if (!isRunning)
+        {
+            var pins = VisiblePinnedTiles();
+            if (pins.Count == 0) return;
+            zoneStart = pins[0].PanelIndex;
+            zoneCount = pins.Count;
+        }
+        else
+        {
+            zoneStart = Math.Max(_panel.AfterTools, _panel.BeforeRunning);
+            int count = 0;
+            for (int i = zoneStart; i < _panel.Children.Count; i++)
+            {
+                if (_panel.Children[i] is Border t && !DockPanel.GetIsExiting(t) && t.Tag is string) count++;
+                else break;
+            }
+            if (count == 0) return;
+            zoneCount = count;
+        }
+
+        double baseSize = Math.Max(24, _panel.BaseSize);
+        double pitch = baseSize + _panel.Spacing;
+        double clampedGrab = Math.Max(0, Math.Min(baseSize, grabOffsetX));
+        double targetOp = !isRunning && item.IsMissing ? 0.45 : 1.0;
+
+        var state = new LiveDragState(tile, item, isRunning, clampedGrab, baseSize, pitch, idx, zoneStart, zoneCount, targetOp);
+        _liveDrag = state;
+
+        tile.RenderTransformOrigin = new Point(0.5, 0.5);
+        tile.RenderTransform = new TransformGroup { Children = { state.Scale, state.Move } };
+        Panel.SetZIndex(tile, 500);
+        tile.Cursor = Cursors.SizeWE;
+
+        _panel.MouseMove += OnLiveDragMove;
+        _panel.MouseLeftButtonUp += OnLiveDragUp;
+        _panel.LostMouseCapture += OnLiveDragLostCapture;
+        state.DwellTimer.Tick += OnLiveDragDwellTick;
+        state.DwellTimer.Start();
+
+        if (!_preview && !_panel.CaptureMouse())
+        {
+            CancelLiveDrag();
+            return;
+        }
+    }
+
+    private void OnLiveDragMove(object sender, MouseEventArgs e)
+    {
+        if (_liveDrag == null) return;
+        if (e.LeftButton != MouseButtonState.Pressed) { FinishLiveDrag(commit: true); return; }
+        UpdateLiveDragAt(e.GetPosition(_panel));
+    }
+
+    private void OnLiveDragUp(object sender, MouseButtonEventArgs e)
+    {
+        if (_liveDrag == null) return;
+        e.Handled = true;
+        FinishLiveDrag(commit: true);
+    }
+
+    private void OnLiveDragLostCapture(object sender, MouseEventArgs e)
+    {
+        if (_liveDrag == null || _liveDrag.HandedOff) return;
+        FinishLiveDrag(commit: true);
+    }
+
+    private void OnLiveDragDwellTick(object? sender, EventArgs e)
+    {
+        var s = _liveDrag;
+        if (s == null || s.IsRunning || s.MergeTile == null || s.MergeTarget != null) return;
+        if ((DateTime.UtcNow - s.MergeSince).TotalMilliseconds >= 420 && s.MergeTile.Tag is DockItem target && target != s.Item)
+        {
+            s.MergeTarget = target;
+            s.MergeTile.BorderBrush = Brushes.DeepSkyBlue;
+            s.MergeTile.BorderThickness = new Thickness(2);
+            s.MergeTile.Background = LiveMergeFill;
+        }
+    }
+
+    private void UpdateLiveDragAt(Point pos)
+    {
+        var s = _liveDrag;
+        if (s == null) return;
+
+        // 固定项向上/向下大幅拉出主栏：自动复位横向偏移并无缝交接给外部系统拖放（导出桌面/拖进外部）。
+        if (!s.IsRunning && DockDragMath.ShouldHandoffExternal(pos.Y, 0, _panel.ActualHeight))
+        {
+            s.HandedOff = true;
+            var tile = s.Tile;
+            var item = s.Item;
+            CancelLiveDrag();
+            BeginDrag(tile, item, _items);
+            return;
+        }
+
+        double pitch = s.Pitch;
+        double minLeft = (!s.IsRunning ? s.ZoneStart : Math.Max(_panel.AfterTools, 0)) * pitch - pitch * 0.35;
+        double maxLeft = (s.ZoneStart + s.ZoneCount - 1) * pitch + pitch * 0.35;
+        double desiredLeft = Math.Max(minLeft, Math.Min(maxLeft, pos.X - s.GrabOffsetX));
+        double draggedCenterX = desiredLeft + s.BaseSize * 0.5;
+        s.Move.X = desiredLeft - s.CurrentPanelIndex * pitch;
+
+        if (s.IsRunning)
+        {
+            UpdateRunningLiveDrag(s, desiredLeft, draggedCenterX);
+            return;
+        }
+
+        int slotOffset = DockDragMath.ComputeSlotIndex(draggedCenterX, s.ZoneStart * pitch, pitch, s.ZoneCount);
+        int targetPanelIdx = s.ZoneStart + slotOffset;
+        if (targetPanelIdx == s.CurrentPanelIndex)
+        {
+            ClearLiveMergeCue(s);
+            return;
+        }
+
+        var targetTile = _panel.Children[targetPanelIdx] as Border;
+        double rel = (draggedCenterX - targetPanelIdx * pitch) / s.BaseSize;
+        bool inCenter = Math.Abs(targetPanelIdx - s.CurrentPanelIndex) == 1
+            && targetTile != null && targetTile.Tag is DockItem targetItem && targetItem != s.Item
+            && rel >= 0.32 && rel <= 0.68;
+
+        if (inCenter && targetTile != null)
+        {
+            if (s.MergeTile != targetTile)
+            {
+                ClearLiveMergeCue(s);
+                s.MergeTile = targetTile;
+                s.MergeSince = DateTime.UtcNow;
+                s.MergeAnchorX = pos.X;
+            }
+            else if (Math.Abs(pos.X - s.MergeAnchorX) > 6)
+            {
+                if (s.MergeTarget != null) ClearLiveMergeCue(s);
+                s.MergeTile = targetTile;
+                s.MergeSince = DateTime.UtcNow;
+                s.MergeAnchorX = pos.X;
+            }
+            return;
+        }
+
+        bool crossed = Math.Abs(targetPanelIdx - s.CurrentPanelIndex) > 1
+            || (targetPanelIdx > s.CurrentPanelIndex && rel > 0.68)
+            || (targetPanelIdx < s.CurrentPanelIndex && rel < 0.32);
+        if (crossed)
+        {
+            ClearLiveMergeCue(s);
+            SwapLiveTileSlot(s, targetPanelIdx, desiredLeft);
+        }
+    }
+
+    private void UpdateRunningLiveDrag(LiveDragState s, double desiredLeft, double draggedCenterX)
+    {
+        double pitch = s.Pitch;
+        var pins = VisiblePinnedTiles();
+        bool overPinZone = pins.Count > 0 && draggedCenterX < s.ZoneStart * pitch - pitch * 0.2;
+        if (overPinZone)
+        {
+            var bounds = pins.Select(p => (p.PanelIndex * pitch, s.BaseSize)).ToList();
+            int visInsert = DockDragMath.NearestInsertIndex(draggedCenterX, bounds);
+            int itemsInsert = MapVisiblePinInsertToItemsIndex(pins, visInsert);
+            Border cueTile = visInsert < pins.Count ? pins[visInsert].Tile : pins[pins.Count - 1].Tile;
+            bool onLeft = visInsert < pins.Count;
+            if (s.PinHintTile != null && s.PinHintTile != cueTile)
+            {
+                s.PinHintTile.BorderThickness = new Thickness(0);
+                s.PinHintTile.Background = DockPanel.HitSurface;
+            }
+            s.PinHintTile = cueTile;
+            s.PinInsertIndex = itemsInsert;
+            cueTile.BorderBrush = Brushes.DeepSkyBlue;
+            cueTile.BorderThickness = new Thickness(onLeft ? 3 : 0, 0, onLeft ? 0 : 3, 0);
+            return;
+        }
+
+        ClearLivePinCue(s);
+        if (s.ZoneCount < 2) return;
+        int slotOffset = DockDragMath.ComputeSlotIndex(draggedCenterX, s.ZoneStart * pitch, pitch, s.ZoneCount);
+        int targetPanelIdx = s.ZoneStart + slotOffset;
+        if (targetPanelIdx != s.CurrentPanelIndex)
+            SwapLiveTileSlot(s, targetPanelIdx, desiredLeft);
+    }
+
+    private void SwapLiveTileSlot(LiveDragState s, int targetPanelIdx, double desiredLeft)
+    {
+        int oldIdx = s.CurrentPanelIndex;
+        if (oldIdx == targetPanelIdx || targetPanelIdx < s.ZoneStart || targetPanelIdx >= s.ZoneStart + s.ZoneCount) return;
+
+        // 记录将要位移的邻居及其旧槽位坐标
+        int lo = Math.Min(oldIdx, targetPanelIdx);
+        int hi = Math.Max(oldIdx, targetPanelIdx);
+        var displaced = new List<(Border Tile, int OldIdx)>();
+        for (int i = lo; i <= hi; i++)
+        {
+            if (i != oldIdx && _panel.Children[i] is Border n) displaced.Add((n, i));
+        }
+
+        _panel.Children.RemoveAt(oldIdx);
+        _panel.Children.Insert(targetPanelIdx, s.Tile);
+        s.CurrentPanelIndex = targetPanelIdx;
+        // 立刻按新槽位重算位移偏移，保持被拖图标视觉紧贴鼠标零跳动
+        s.Move.X = desiredLeft - targetPanelIdx * s.Pitch;
+
+        bool animate = AnimateTiles;
+        foreach (var (neighbor, prevIdx) in displaced)
+        {
+            int newIdx = _panel.Children.IndexOf(neighbor);
+            if (newIdx < 0 || newIdx == prevIdx) continue;
+            double dx = (prevIdx - newIdx) * s.Pitch;
+            if (animate) _transitions.TrackSlide(neighbor, dx, neighbor.Opacity, Settings.Speed);
+        }
+    }
+
+    private static void ClearLiveMergeCue(LiveDragState s)
+    {
+        if (s.MergeTile != null)
+        {
+            s.MergeTile.BorderThickness = new Thickness(0);
+            s.MergeTile.Background = DockPanel.HitSurface;
+            s.MergeTile = null;
+        }
+        s.MergeTarget = null;
+    }
+
+    private static void ClearLivePinCue(LiveDragState s)
+    {
+        if (s.PinHintTile != null)
+        {
+            s.PinHintTile.BorderThickness = new Thickness(0);
+            s.PinHintTile.Background = DockPanel.HitSurface;
+            s.PinHintTile = null;
+        }
+        s.PinInsertIndex = null;
+    }
+
+    internal void CancelLiveDrag() => FinishLiveDrag(commit: false);
+
+    private void FinishLiveDrag(bool commit)
+    {
+        var s = _liveDrag;
+        if (s == null) return;
+        _liveDrag = null;
+
+        s.DwellTimer.Stop();
+        s.DwellTimer.Tick -= OnLiveDragDwellTick;
+        _panel.MouseMove -= OnLiveDragMove;
+        _panel.MouseLeftButtonUp -= OnLiveDragUp;
+        _panel.LostMouseCapture -= OnLiveDragLostCapture;
+        if (_panel.IsMouseCaptured) _panel.ReleaseMouseCapture();
+
+        var mergeTarget = commit ? s.MergeTarget : null;
+        int? pinInsert = commit ? s.PinInsertIndex : null;
+        ClearLiveMergeCue(s);
+        ClearLivePinCue(s);
+
+        double residualDx = s.Move.X;
+        Panel.SetZIndex(s.Tile, 0);
+        s.Tile.Cursor = Cursors.Hand;
+        s.Tile.RenderTransform = Transform.Identity;
+
+        if (!commit)
+        {
+            if (s.CurrentPanelIndex != s.StartPanelIndex && _panel.Children.Contains(s.Tile))
+            {
+                _panel.Children.Remove(s.Tile);
+                _panel.Children.Insert(Math.Min(s.StartPanelIndex, _panel.Children.Count), s.Tile);
+            }
+            _panel.BindHover(Settings);
+            _panel.InvalidateArrange();
+            return;
+        }
+
+        if (s.IsRunning)
+        {
+            if (pinInsert.HasValue)
+            {
+                ImportCore(new[] { s.Item.Path }, _items, pinInsert.Value, null, s.Tile);
+                return;
+            }
+            if (s.CurrentPanelIndex != s.StartPanelIndex)
+                CommitVisibleRunningOrder(s);
+            if (AnimateTiles && Math.Abs(residualDx) > 1.0)
+                _transitions.TrackSlide(s.Tile, residualDx, 1.0, Settings.Speed);
+            _panel.BindHover(Settings);
+            return;
+        }
+
+        // 固定区：合并进文件夹 / 归档进真实目录
+        if (mergeTarget != null)
+        {
+            if (s.CurrentPanelIndex != s.StartPanelIndex && _panel.Children.Contains(s.Tile))
+            {
+                _panel.Children.Remove(s.Tile);
+                _panel.Children.Insert(Math.Min(s.StartPanelIndex, _panel.Children.Count), s.Tile);
+            }
+            if (mergeTarget.IsFolder)
+            {
+                _source = _items;
+                try { if (TryArchive(s.Item, mergeTarget)) return; }
+                finally { _source = null; }
+            }
+            Edit(() => DockTree.Move(_items, s.Item, _items, _items.IndexOf(mergeTarget), mergeTarget, T("group.default")));
+            return;
+        }
+
+        // 固定区：横向重排落位并持久化（保留撤销栈与局部无闪烁平滑归位）
+        if (s.CurrentPanelIndex != s.StartPanelIndex)
+        {
+            var visiblePins = VisiblePinnedTiles();
+            int visIdx = visiblePins.FindIndex(p => p.Item == s.Item);
+            if (visIdx >= 0)
+            {
+                DockItem? prevPin = visIdx > 0 ? visiblePins[visIdx - 1].Item : null;
+                DockItem? nextPin = visIdx + 1 < visiblePins.Count ? visiblePins[visIdx + 1].Item : null;
+                Edit(() => {
+                    int oldItemIdx = _items.IndexOf(s.Item);
+                    if (oldItemIdx < 0) return;
+                    _items.RemoveAt(oldItemIdx);
+                    int insertAt;
+                    if (prevPin != null && _items.IndexOf(prevPin) is int pi && pi >= 0) insertAt = pi + 1;
+                    else if (nextPin != null && _items.IndexOf(nextPin) is int ni && ni >= 0) insertAt = ni;
+                    else insertAt = _items.Count;
+                    _items.Insert(Math.Max(0, Math.Min(_items.Count, insertAt)), s.Item);
+                }, undoable: true, refreshFolder: false);
+                _folder?.Refresh();
+            }
+        }
+
+        if (AnimateTiles && Math.Abs(residualDx) > 1.0)
+            _transitions.TrackSlide(s.Tile, residualDx, s.TargetOpacity, Settings.Speed);
+        _panel.BindHover(Settings);
+    }
+
+    private void CommitVisibleRunningOrder(LiveDragState s)
+    {
+        var visiblePaths = new List<string>();
+        for (int i = s.ZoneStart; i < _panel.Children.Count; i++)
+        {
+            if (_panel.Children[i] is Border t && !DockPanel.GetIsExiting(t) && t.Tag is string p) visiblePaths.Add(p);
+            else break;
+        }
+        int visIdx = visiblePaths.FindIndex(p => string.Equals(p, s.Item.Path, StringComparison.OrdinalIgnoreCase));
+        if (visIdx < 0) return;
+        string? prevPath = visIdx > 0 ? visiblePaths[visIdx - 1] : null;
+        string? nextPath = visIdx + 1 < visiblePaths.Count ? visiblePaths[visIdx + 1] : null;
+        int oldIdx = _runningOrder.FindIndex(p => string.Equals(p, s.Item.Path, StringComparison.OrdinalIgnoreCase));
+        if (oldIdx < 0) return;
+        string moved = _runningOrder[oldIdx];
+        _runningOrder.RemoveAt(oldIdx);
+        int insertAt;
+        if (prevPath != null && _runningOrder.FindIndex(p => string.Equals(p, prevPath, StringComparison.OrdinalIgnoreCase)) is int pi && pi >= 0)
+            insertAt = pi + 1;
+        else if (nextPath != null && _runningOrder.FindIndex(p => string.Equals(p, nextPath, StringComparison.OrdinalIgnoreCase)) is int ni && ni >= 0)
+            insertAt = ni;
+        else
+            insertAt = _runningOrder.Count;
+        _runningOrder.Insert(Math.Max(0, Math.Min(_runningOrder.Count, insertAt)), moved);
+    }
+
     internal Border Tile(DockItem item, List<DockItem> list)
     {
         var tile = ButtonTile(Artwork(item), item.Name);
         tile.Tag = item;
         BindWindows(tile, item);
         tile.Opacity = item.IsMissing ? .45 : 1;
-        BindDrag(tile, item, list, () => {
+        void Click()
+        {
             if (item.IsGroup) ShowFolder(item);
             else { _folder?.Dismiss(); OpenApp(item, tile); }
-        });
+        }
+        if (list == _items)
+            BindPress(tile, Click, grabOffsetX => {
+                if (tile.Parent == _panel) BeginLiveDrag(tile, item, isRunning: false, grabOffsetX);
+                else BeginDrag(tile, item, list);
+            });
+        else BindDrag(tile, item, list, Click);
         tile.MouseRightButtonUp += (_, e) => {
             e.Handled = true;
             var menu = new ContextMenu();

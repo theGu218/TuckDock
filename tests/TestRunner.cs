@@ -962,6 +962,7 @@ internal static class TestRunner
         Run("v1.4.3 FlashTracker_MarkMatchAndClear", FlashTrackerMarkMatchAndClear);
         Run("v1.4.3 MessageAlert_SettingsAndPolicy", MessageAlertSettingsAndPolicy);
         Run("v1.5.0 MultiWindow_RestoreMaximizeAndBatch", MultiWindowRestoreMaximizeAndBatch);
+        Run("v1.5.0 DockDrag_SlotMathAndReorder", DockDragSlotMathAndReorder);
         Run("v1.5.0 AccentMath_ReadableLiftAndLightPass", AccentMathReadableLiftAndLightPass);
         Run("v1.5.0 AccentMath_HexRgbAndLuminance", AccentMathHexRgbAndLuminance);
 
@@ -2910,5 +2911,31 @@ internal static class TestRunner
         tracker.Record(chrome, new[] { hA, hB }, hB);
         Assert(tracker.ConsumeForRestore(chrome, new[] { (hB, true) }) == null,
             "批次内只剩单个存活窗时回退常规激活");
+    }
+
+    private static void DockDragSlotMathAndReorder()
+    {
+        // 1. 实时横向拖动槽位计算（起点=100, 槽距=52, 4个图标）
+        Assert(DockDragMath.ComputeSlotIndex(60, 100, 52, 4) == 0, "左越界应钳位到 0");
+        Assert(DockDragMath.ComputeSlotIndex(125, 100, 52, 4) == 0, "首槽内应命中 0");
+        Assert(DockDragMath.ComputeSlotIndex(165, 100, 52, 4) == 1, "第二槽应命中 1");
+        Assert(DockDragMath.ComputeSlotIndex(265, 100, 52, 4) == 3, "末槽应命中 3");
+        Assert(DockDragMath.ComputeSlotIndex(450, 100, 52, 4) == 3, "右越界应钳位到末位");
+
+        // 2. 缝隙精确插入计算（避免落入 8px 缝隙被甩到末尾）
+        var bounds = new (double Left, double Width)[] { (100, 44), (152, 44), (204, 44) };
+        Assert(DockDragMath.NearestInsertIndex(110, bounds) == 0, "首图标左半部插入索引为 0");
+        Assert(DockDragMath.NearestInsertIndex(148, bounds) == 1, "第 1 与第 2 图标之间的 8px 缝隙应插入到索引 1（绝不甩到末尾）");
+        Assert(DockDragMath.NearestInsertIndex(200, bounds) == 2, "第 2 与第 3 图标之间的 8px 缝隙应插入到索引 2");
+        Assert(DockDragMath.NearestInsertIndex(240, bounds) == 3, "末图标右半部插入到末尾 3");
+
+        // 3. 原地重排与垂直拉离主栏交接判定
+        var list = new List<string> { "A", "B", "C", "D" };
+        Assert(DockDragMath.ReorderInPlace(list, 3, 1) && string.Join(",", list) == "A,D,B,C", "右向左重排顺序正确");
+        Assert(DockDragMath.ReorderInPlace(list, 0, 2) && string.Join(",", list) == "D,B,A,C", "左向右重排顺序正确");
+        Assert(!DockDragMath.ReorderInPlace(list, 1, 1), "同槽位移动应返回 false");
+        Assert(!DockDragMath.ShouldHandoffExternal(20, 0, 44), "主栏高度内拖动保持横向跟手重排");
+        Assert(DockDragMath.ShouldHandoffExternal(-55, 0, 44), "向上大幅拉出主栏应交接外部导出");
+        Assert(DockDragMath.ShouldHandoffExternal(100, 0, 44), "向下大幅拉出主栏应交接外部导出");
     }
 }

@@ -731,6 +731,7 @@ public partial class DockWindow
 
     private void OnTransitionsSettled()
     {
+        if (_liveDrag != null) return;
         RecomputeBeforeRunning();
         _panel.BindHover(Settings);
         _panel.InvalidateMeasure();
@@ -1209,7 +1210,7 @@ public partial class DockWindow
         Mark(tile);
         void Open() { _folder?.Dismiss(); OpenApp(item, tile); }
         if (overflow) BindDrag(tile, item, _overflowRunning, Open);
-        else BindPress(tile, Open);
+        else BindLiveDrag(tile, item, isRunning: true, Open);
         tile.MouseRightButtonUp += (_, e) => {
             e.Handled = true;
             var menu = new ContextMenu();
