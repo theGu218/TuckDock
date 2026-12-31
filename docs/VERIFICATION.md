@@ -5,6 +5,7 @@
 > 按用户要求本轮**只留本地**：不 push、不打 tag、不发 Release；CI 顺延到决定推送时验证。以下证据为本地隔离目录（`%TEMP%\TuckDock-dev-check`）实测。
 
 - **块1 视觉基座**：提交 `51bbeb1`。增量双 Skin + 静态门面保签名，应用中心零波及；集成态验证见块3 条目（BUILD OK / 单测 148/148 / 探针全绿）。
+- **块2 窗壳与内容层**：提交 `884e5c9`。本地实测：BUILD OK；单测 `PASSED: 148  FAILED: 0`；`probe/settings.ps1` 10/10、`probe/settings-modal.ps1` 15/15（MODAL OK）、`probe/catalog.ps1` 25/25、`probe/keyclick.ps1` OK、`probe/preview.ps1` **95/95**（桌面页一屏断言改为反射 `_body` 取滚动容器，适配新窗壳）；`verify.ps1` 自渲染截图目视核对玻璃窗壳/竖Dock/发丝分组行/自绘下拉。
 
 ## 2026-12-30 · v1.4.3 正式版验证（点击一键最小化、版本化启动器归并、新消息强提醒与隐藏态探头/底边呼吸光条）
 
