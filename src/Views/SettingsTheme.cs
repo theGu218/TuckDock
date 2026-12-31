@@ -25,9 +25,10 @@ internal static class SettingsTheme
         internal readonly SolidColorBrush PageBg, SidebarBg, CardBg, CardBorder, Divider, Ink, Muted,
             Accent, AccentPale, AccentHover, SubtleBg, NavActiveBg, SoftSurface, SoftBorder, TrackMuted,
             DangerDot, DangerText, ErrorText, DangerBg, DangerBorder;
-        // 玻璃附加色
+        // 玻璃附加色（紫蓝星云高对比星空方案）
         internal readonly SolidColorBrush WindowBg, WindowBorder, RailBg, Hairline, GhostHover, GhostPress,
-            MenuBg, TitleInk, ThumbBg, WarnBg, WarnText, WarnBorder, TrackOff, TrackOffBorder;
+            MenuBg, TitleInk, ThumbBg, WarnBg, WarnText, WarnBorder, TrackOff, TrackOffBorder, SectionInk, ContentScrim, TitleBarBg;
+        private static ImageBrush? _galaxyBackdrop;
 
         internal readonly Style ToggleSwitchStyle, PillButtonStyle, PrimaryButtonStyle, SwatchStyle,
             InputStyle, SlimScrollBarStyle, SliderStyle, ComboStyle, ToolTipStyle, FocusVisual, NavButtonStyle;
@@ -52,21 +53,24 @@ internal static class SettingsTheme
                 GhostHover = SubtleBg; GhostPress = AccentPale; MenuBg = Brushes.White; TitleInk = Ink;
                 ThumbBg = Brushes.White; WarnBg = Brushes.OldLace; WarnText = Brushes.SaddleBrown; WarnBorder = Brush(240, 221, 187);
                 TrackOff = Brush(226, 232, 240); TrackOffBorder = Brush(203, 213, 225);
+                SectionInk = Ink; ContentScrim = Brushes.Transparent; TitleBarBg = Brushes.Transparent;
             }
             else
             {
-                Ink = Brush(232, 238, 247); Muted = Brush(140, 160, 188); TitleInk = Brush(195, 210, 230);
-                WindowBg = Argb(178, 16, 23, 38); WindowBorder = Argb(31, 255, 255, 255);
-                RailBg = Argb(97, 8, 13, 24); PageBg = WindowBg; SidebarBg = RailBg;
-                CardBg = Brushes.Transparent; CardBorder = Brushes.Transparent; Divider = Argb(23, 255, 255, 255);
-                Hairline = Divider; GhostHover = Argb(18, 255, 255, 255); GhostPress = Argb(30, 255, 255, 255);
-                MenuBg = Brush(28, 36, 50); SoftSurface = Argb(12, 255, 255, 255); SoftBorder = Argb(23, 255, 255, 255);
+                // 紫蓝星云主题：主标题纯白 #FFFFFF，说明小字亮雪白 #DCE6F6，分组标题冰紫白 #C8D9FF，确保任何星云位置文字都清晰锐利。
+                Ink = Brushes.White; Muted = Brush(220, 230, 246); TitleInk = Brush(246, 249, 255); SectionInk = Brush(202, 222, 255);
+                WindowBg = Brush(14, 12, 34); WindowBorder = Argb(76, 210, 222, 255);
+                RailBg = Argb(156, 7, 8, 22); TitleBarBg = Argb(136, 8, 9, 24); ContentScrim = Argb(134, 7, 9, 24);
+                PageBg = WindowBg; SidebarBg = RailBg;
+                CardBg = Brushes.Transparent; CardBorder = Brushes.Transparent; Divider = Argb(44, 255, 255, 255);
+                Hairline = Divider; GhostHover = Argb(52, 255, 255, 255); GhostPress = Argb(76, 255, 255, 255);
+                MenuBg = Brush(20, 22, 44); SoftSurface = Argb(32, 255, 255, 255); SoftBorder = Argb(58, 255, 255, 255);
                 SubtleBg = Brushes.Transparent; NavActiveBg = Brushes.Transparent; AccentPale = GhostHover; AccentHover = GhostHover;
-                TrackMuted = Argb(41, 255, 255, 255); TrackOff = Argb(31, 255, 255, 255); TrackOffBorder = Argb(51, 255, 255, 255);
-                ThumbBg = Brush(22, 28, 40); Accent = Brush(30, 103, 210);
-                DangerDot = Brush(239, 68, 68); DangerText = Brush(255, 120, 110); ErrorText = Brush(255, 140, 130);
-                DangerBg = Argb(40, 255, 80, 60); DangerBorder = Argb(70, 255, 120, 100);
-                WarnBg = Brush(58, 46, 27); WarnText = Brush(232, 192, 125); WarnBorder = Brush(87, 69, 42);
+                TrackMuted = Argb(64, 255, 255, 255); TrackOff = Argb(58, 255, 255, 255); TrackOffBorder = Argb(96, 255, 255, 255);
+                ThumbBg = Brush(18, 18, 38); Accent = Brush(96, 165, 250);
+                DangerDot = Brush(239, 68, 68); DangerText = Brush(255, 146, 138); ErrorText = Brush(255, 160, 152);
+                DangerBg = Argb(62, 255, 80, 60); DangerBorder = Argb(104, 255, 130, 112);
+                WarnBg = Brush(58, 42, 26); WarnText = Brush(255, 224, 168); WarnBorder = Argb(120, 245, 190, 110);
             }
             ToggleSwitchStyle = Parse("CheckBox", glass ? GlassToggle : LightToggle);
             PillButtonStyle = Parse("Button", glass ? GlassGhostButton : LightPillButton);
@@ -88,6 +92,115 @@ internal static class SettingsTheme
         internal static SolidColorBrush Argb(byte a, byte r, byte g, byte b)
         {
             var br = new SolidColorBrush(Color.FromArgb(a, r, g, b)); br.Freeze(); return br;
+        }
+
+        /// <summary>
+        /// 离线绘制一次并冻结缓存的「紫蓝星云」星河星空底板（100% 不透明，零外部图片与第三方依赖）。
+        /// </summary>
+        internal static Brush GalaxyBackdrop()
+        {
+            if (_galaxyBackdrop != null) return _galaxyBackdrop;
+            const int w = 780, h = 680;
+            var visual = new DrawingVisual();
+            using (var dc = visual.RenderOpen())
+            {
+                // 1. 深邃紫蓝宇宙实底（完全隔绝背后网页与桌面文字）
+                var baseGrad = new LinearGradientBrush(
+                    new GradientStopCollection
+                    {
+                        new GradientStop(Color.FromRgb(10, 7, 27), 0.0),
+                        new GradientStop(Color.FromRgb(23, 16, 58), 0.48),
+                        new GradientStop(Color.FromRgb(13, 20, 48), 1.0),
+                    },
+                    new Point(0, 0), new Point(1, 1));
+                dc.DrawRectangle(baseGrad, null, new Rect(0, 0, w, h));
+
+                // 2. 斜向银河星河光带（左下 -> 右上）
+                dc.PushTransform(new RotateTransform(-26, w * 0.5, h * 0.5));
+                var band = new LinearGradientBrush(
+                    new GradientStopCollection
+                    {
+                        new GradientStop(Color.FromArgb(0, 216, 180, 254), 0.0),
+                        new GradientStop(Color.FromArgb(44, 216, 180, 254), 0.5),
+                        new GradientStop(Color.FromArgb(0, 216, 180, 254), 1.0),
+                    },
+                    new Point(0.5, 0), new Point(0.5, 1));
+                dc.DrawRectangle(band, null, new Rect(-w * 0.35, h * 0.16, w * 1.7, h * 0.68));
+                dc.Pop();
+
+                // 3. 四团层次星云（紫罗兰 / 柔粉红 / 冰川蓝 / 深靛蓝）
+                void DrawNebula(double cx, double cy, double rx, double ry, Color color)
+                {
+                    var center = new Point(cx * w, cy * h);
+                    var g = new RadialGradientBrush(color, Color.FromArgb(0, color.R, color.G, color.B))
+                    {
+                        Center = center, GradientOrigin = center,
+                        RadiusX = rx * w, RadiusY = ry * h,
+                        MappingMode = BrushMappingMode.Absolute,
+                    };
+                    dc.DrawRectangle(g, null, new Rect(0, 0, w, h));
+                }
+                DrawNebula(0.22, 0.76, 0.56, 0.52, Color.FromArgb(105, 168, 85, 247));
+                DrawNebula(0.54, 0.46, 0.48, 0.44, Color.FromArgb(64, 236, 72, 153));
+                DrawNebula(0.84, 0.18, 0.50, 0.46, Color.FromArgb(86, 56, 189, 248));
+                DrawNebula(0.68, 0.78, 0.42, 0.40, Color.FromArgb(72, 99, 102, 241));
+
+                // 4. 确定性伪随机星河星点（约 60% 沿银河带自然聚散，少数亮星带十字星芒）
+                var rand = new Random(20261231);
+                const int starCount = 220;
+                for (int i = 0; i < starCount; i++)
+                {
+                    double x, y;
+                    if (i < starCount * 0.6)
+                    {
+                        double t = rand.NextDouble();
+                        double spread = (rand.NextDouble() - 0.5) * 0.44 + (rand.NextDouble() - 0.5) * 0.20;
+                        x = t * w;
+                        y = (0.88 - t * 0.74 + spread) * h;
+                    }
+                    else
+                    {
+                        x = rand.NextDouble() * w;
+                        y = rand.NextDouble() * h;
+                    }
+                    if (y < 0 || y > h) continue;
+                    double r = rand.NextDouble() < 0.84
+                        ? 0.6 + rand.NextDouble() * 0.85
+                        : 1.4 + rand.NextDouble() * 0.95;
+                    byte a = (byte)(75 + rand.NextDouble() * 170);
+                    double tint = rand.NextDouble();
+                    Color starColor = tint < 0.66
+                        ? Color.FromArgb(a, 255, 255, 255)
+                        : tint < 0.86
+                            ? Color.FromArgb(a, 196, 232, 255)
+                            : Color.FromArgb(a, 254, 240, 205);
+                    var starBrush = new SolidColorBrush(starColor);
+                    dc.DrawEllipse(starBrush, null, new Point(x, y), r, r);
+
+                    if (r > 1.85 && a > 180)
+                    {
+                        var halo = new RadialGradientBrush(
+                            Color.FromArgb((byte)(a * 0.55), 224, 242, 254),
+                            Color.FromArgb(0, 224, 242, 254))
+                        {
+                            Center = new Point(x, y), GradientOrigin = new Point(x, y),
+                            RadiusX = r * 4.5, RadiusY = r * 4.5,
+                            MappingMode = BrushMappingMode.Absolute,
+                        };
+                        dc.DrawEllipse(halo, null, new Point(x, y), r * 4.5, r * 4.5);
+                        var rayPen = new Pen(new SolidColorBrush(Color.FromArgb((byte)(a * 0.5), 255, 255, 255)), 0.75);
+                        dc.DrawLine(rayPen, new Point(x - r * 3.4, y), new Point(x + r * 3.4, y));
+                        dc.DrawLine(rayPen, new Point(x, y - r * 3.4), new Point(x, y + r * 3.4));
+                    }
+                }
+            }
+            var bmp = new System.Windows.Media.Imaging.RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
+            bmp.Render(visual);
+            bmp.Freeze();
+            var brush = new ImageBrush(bmp) { Stretch = Stretch.UniformToFill };
+            brush.Freeze();
+            _galaxyBackdrop = brush;
+            return brush;
         }
         private static Style Parse(string body) => (Style)XamlReader.Parse(
             "<Style xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' TargetType='Control'>" + body + "</Style>");
@@ -156,11 +269,11 @@ internal static class SettingsTheme
       <Trigger Property='IsEnabled' Value='False'><Setter TargetName='bd' Property='Opacity' Value='0.45'/></Trigger>
     </ControlTemplate.Triggers>
   </ControlTemplate></Setter.Value></Setter>";
-        // 玻璃次级按钮：幽灵态（无边框、悬停浅底）
+        // 星河次级按钮：柔亮描边半透底 + 纯白字，确保在星空上清晰可见
         private const string GlassGhostButton = @"
-  <Setter Property='Foreground' Value='#C3D2E6'/>
-  <Setter Property='Background' Value='Transparent'/>
-  <Setter Property='BorderBrush' Value='Transparent'/>
+  <Setter Property='Foreground' Value='#FFFFFF'/>
+  <Setter Property='Background' Value='#24FFFFFF'/>
+  <Setter Property='BorderBrush' Value='#3DFFFFFF'/>
   <Setter Property='BorderThickness' Value='1'/>
   <Setter Property='Padding' Value='14,6,14,6'/>
   <Setter Property='FontSize' Value='13'/>
@@ -171,8 +284,8 @@ internal static class SettingsTheme
       <ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/>
     </Border>
     <ControlTemplate.Triggers>
-      <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='bd' Property='Background' Value='#12FFFFFF'/></Trigger>
-      <Trigger Property='IsPressed' Value='True'><Setter TargetName='bd' Property='Background' Value='#1EFFFFFF'/></Trigger>
+      <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='bd' Property='Background' Value='#38FFFFFF'/></Trigger>
+      <Trigger Property='IsPressed' Value='True'><Setter TargetName='bd' Property='Background' Value='#4DFFFFFF'/></Trigger>
       <Trigger Property='IsEnabled' Value='False'><Setter TargetName='bd' Property='Opacity' Value='0.45'/></Trigger>
     </ControlTemplate.Triggers>
   </ControlTemplate></Setter.Value></Setter>";
@@ -259,12 +372,12 @@ internal static class SettingsTheme
         private const string GlassInput = @"
   <Setter Property='Padding' Value='8,5,8,5'/>
   <Setter Property='FontSize' Value='13'/>
-  <Setter Property='Foreground' Value='#E8EEF7'/>
-  <Setter Property='Background' Value='#0AFFFFFF'/>
-  <Setter Property='BorderBrush' Value='#24FFFFFF'/>
+  <Setter Property='Foreground' Value='#FFFFFF'/>
+  <Setter Property='Background' Value='#22FFFFFF'/>
+  <Setter Property='BorderBrush' Value='#42FFFFFF'/>
   <Setter Property='BorderThickness' Value='1'/>
   <Setter Property='VerticalContentAlignment' Value='Center'/>
-  <Setter Property='CaretBrush' Value='#E8EEF7'/>
+  <Setter Property='CaretBrush' Value='#FFFFFF'/>
   <Setter Property='Template'><Setter.Value><ControlTemplate TargetType='TextBox'>
     <Border x:Name='bd' CornerRadius='6' Background='{TemplateBinding Background}'
             BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='{TemplateBinding BorderThickness}'>
@@ -272,7 +385,7 @@ internal static class SettingsTheme
     </Border>
     <ControlTemplate.Triggers>
       <Trigger Property='IsKeyboardFocused' Value='True'>
-        <Setter TargetName='bd' Property='BorderBrush' Value='#5AFFFFFF'/>
+        <Setter TargetName='bd' Property='BorderBrush' Value='#80FFFFFF'/>
       </Trigger>
     </ControlTemplate.Triggers>
   </ControlTemplate></Setter.Value></Setter>";
@@ -401,9 +514,9 @@ internal static class SettingsTheme
     </ControlTemplate></Setter.Value></Setter>
   </Style></Setter.Value></Setter>";
         private const string GlassCombo = @"
-  <Setter Property='Foreground' Value='#E8EEF7'/>
-  <Setter Property='Background' Value='#0CFFFFFF'/>
-  <Setter Property='BorderBrush' Value='#17FFFFFF'/>
+  <Setter Property='Foreground' Value='#FFFFFF'/>
+  <Setter Property='Background' Value='#22FFFFFF'/>
+  <Setter Property='BorderBrush' Value='#3DFFFFFF'/>
   <Setter Property='Padding' Value='8,5,8,5'/>
   <Setter Property='FontSize' Value='12.5'/>
   <Setter Property='Cursor' Value='Hand'/>
@@ -418,18 +531,18 @@ internal static class SettingsTheme
               <ContentPresenter Content='{Binding RelativeSource={RelativeSource AncestorType=ComboBox}, Path=SelectionBoxItem}'
                                 ContentTemplate='{Binding RelativeSource={RelativeSource AncestorType=ComboBox}, Path=SelectionBoxItemTemplate}'
                                 VerticalAlignment='Center' Margin='0,0,18,0'/>
-              <Path Data='M0,0 L4,4 L8,0' Stroke='#8CA0BC' StrokeThickness='1.4' HorizontalAlignment='Right' VerticalAlignment='Center'/>
+              <Path Data='M0,0 L4,4 L8,0' Stroke='#DCE6F6' StrokeThickness='1.5' HorizontalAlignment='Right' VerticalAlignment='Center'/>
             </Grid>
           </Border>
           <ControlTemplate.Triggers>
-            <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='bd' Property='BorderBrush' Value='#5AFFFFFF'/></Trigger>
+            <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='bd' Property='BorderBrush' Value='#78FFFFFF'/></Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate></ToggleButton.Template>
       </ToggleButton>
       <Popup x:Name='PART_Popup' AllowsTransparency='True' Placement='Bottom' IsOpen='{TemplateBinding IsDropDownOpen}' Focusable='False'>
-        <Border CornerRadius='6' Background='#1C2432' BorderBrush='#1FFFFFFF' BorderThickness='1' Margin='0,4,0,8'
+        <Border CornerRadius='6' Background='#F414162E' BorderBrush='#3DFFFFFF' BorderThickness='1' Margin='0,4,0,8'
                 MinWidth='{Binding ActualWidth, RelativeSource={RelativeSource AncestorType=ComboBox}}'>
-          <Border.Effect><DropShadowEffect BlurRadius='14' ShadowDepth='4' Opacity='0.35' Color='#040A16'/></Border.Effect>
+          <Border.Effect><DropShadowEffect BlurRadius='14' ShadowDepth='4' Opacity='0.45' Color='#04050F'/></Border.Effect>
           <ScrollViewer MaxHeight='260'><ItemsPresenter/></ScrollViewer>
         </Border>
       </Popup>
@@ -438,15 +551,15 @@ internal static class SettingsTheme
   <Setter Property='ItemContainerStyle'><Setter.Value><Style TargetType='ComboBoxItem'>
     <Setter Property='Padding' Value='10,7,10,7'/>
     <Setter Property='FontSize' Value='12.5'/>
-    <Setter Property='Foreground' Value='#E8EEF7'/>
+    <Setter Property='Foreground' Value='#FFFFFF'/>
     <Setter Property='Template'><Setter.Value><ControlTemplate TargetType='ComboBoxItem'>
       <Border x:Name='bd' Background='Transparent' Padding='{TemplateBinding Padding}'>
         <ContentPresenter/>
       </Border>
       <ControlTemplate.Triggers>
-        <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='bd' Property='Background' Value='#12FFFFFF'/></Trigger>
+        <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='bd' Property='Background' Value='#26FFFFFF'/></Trigger>
         <Trigger Property='IsSelected' Value='True'>
-          <Setter TargetName='bd' Property='Background' Value='#0CFFFFFF'/>
+          <Setter TargetName='bd' Property='Background' Value='#38FFFFFF'/>
           <Setter Property='FontWeight' Value='SemiBold'/>
         </Trigger>
       </ControlTemplate.Triggers>
@@ -519,7 +632,7 @@ internal static class SettingsTheme
             box.KeyDown += (_, e) => { if (e.Key == Key.Enter) { commit(); e.Handled = true; } };
         }
         internal TextBlock SectionTitle(string text, bool first = false) => IsGlass
-            ? Label(text, 12, Muted, bold: true, margin: new Thickness(2, first ? 0 : 22, 0, 4))
+            ? Label(text, 12.5, SectionInk, bold: true, margin: new Thickness(2, first ? 0 : 20, 0, 4))
             : Label(text, 13.5, Ink, bold: true, margin: new Thickness(2, first ? 2 : 16, 0, 6));
         internal Border Card(params UIElement[] rows)
         {

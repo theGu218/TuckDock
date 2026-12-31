@@ -62,29 +62,47 @@ public sealed partial class SettingsWindow : Window
 
         var shell = new Border
         {
-            CornerRadius = new CornerRadius(8),
-            Background = _dock.IsPreview ? SettingsTheme.Skin.Brush(22, 28, 40) : _skin.WindowBg,
+            CornerRadius = new CornerRadius(10),
+            Background = SettingsTheme.Skin.GalaxyBackdrop(),
             BorderBrush = _skin.WindowBorder, BorderThickness = new Thickness(1),
+            ClipToBounds = true,
+        };
+        shell.SizeChanged += (_, _) => {
+            if (shell.ActualWidth > 0 && shell.ActualHeight > 0)
+                shell.Clip = new RectangleGeometry(new Rect(0, 0, shell.ActualWidth, shell.ActualHeight), 10, 10);
         };
         var layout = new Grid();
         layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         layout.RowDefinitions.Add(new RowDefinition());
 
-        var titleBar = new Grid { Height = 38 };
+        // 顶部整条标题栏赋予非空可命中背景（Background 非 null），确保除右上角按钮外任意位置均可顺手拖动窗口。
+        var titleBar = new Border
+        {
+            Name = "TitleBarDragArea",
+            Height = 38,
+            Background = _skin.TitleBarBg,
+            BorderBrush = _skin.Hairline,
+            BorderThickness = new Thickness(0, 0, 0, 1),
+        };
+        var titleGrid = new Grid { Background = Brushes.Transparent };
         var titleText = _skin.HStack(
             _titleDot = new Border { Width = 12, Height = 12, CornerRadius = new CornerRadius(4), Background = _skin.AccentRaw, Margin = new Thickness(0, 0, 9, 0), VerticalAlignment = VerticalAlignment.Center },
-            _skin.Label(T("settings.title"), 12, _skin.TitleInk));
+            _skin.Label(T("settings.title"), 12.5, _skin.TitleInk, bold: true));
         titleText.Margin = new Thickness(14, 0, 0, 0);
         titleText.VerticalAlignment = VerticalAlignment.Center;
-        titleBar.Children.Add(titleText);
+        titleGrid.Children.Add(titleText);
         var caps = _skin.HStack(
             NavCaption("─", L("最小化", "Minimize"), () => WindowState = WindowState.Minimized),
             NavCaption("✕", L("关闭", "Close"), Close));
         caps.HorizontalAlignment = HorizontalAlignment.Right;
         caps.Margin = new Thickness(0, 0, 6, 0);
-        titleBar.Children.Add(caps);
-        titleBar.MouseLeftButtonDown += (_, e) => { if (e.ButtonState == MouseButtonState.Pressed) DragMove(); };
+        titleGrid.Children.Add(caps);
+        titleBar.Child = titleGrid;
+        titleBar.MouseLeftButtonDown += (_, e) => {
+            if (e.ChangedButton == MouseButton.Left && e.ButtonState == MouseButtonState.Pressed)
+                DragMove();
+        };
         Grid.SetRow(titleBar, 0);
 
         _notice.Background = _skin.WarnBg;
@@ -105,6 +123,7 @@ public sealed partial class SettingsWindow : Window
         _body = new ScrollViewer
         {
             Content = _page, Padding = new Thickness(22, 20, 28, 26),
+            Background = _skin.ContentScrim,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto, FocusVisualStyle = null, Focusable = false,
         };
         _body.Resources.Add(typeof(ScrollBar), _skin.SlimScrollBarStyle);
@@ -118,8 +137,6 @@ public sealed partial class SettingsWindow : Window
         layout.Children.Add(body);
         shell.Child = layout;
         Content = shell;
-        SourceInitialized += (_, _) => ApplyShellGlass();
-        SizeChanged += (_, _) => ApplyShellGlass();
 
         Build(Math.Max(0, Math.Min(6, initialPage)));
         KeyDown += (_, e) => { if (e.Key == Key.Escape) Close(); };
@@ -152,17 +169,12 @@ public sealed partial class SettingsWindow : Window
 
     private static SolidColorBrush Freeze(Color c) { var b = new SolidColorBrush(c); b.Freeze(); return b; }
 
-    private void ApplyShellGlass()
-    {
-        // 截图/探针模式不启用 DWM 模糊，自渲染证据用不透明底
-        if (!_dock.IsPreview) ShellActions.Glass(this, 8, 70, true);
-    }
-
     private Button NavCaption(string glyph, string tip, Action click)
     {
         var btn = new Button
         {
             Content = glyph, FontSize = 12, Width = 44, Height = 32,
+            Background = Brushes.Transparent, BorderBrush = Brushes.Transparent, Foreground = Brushes.White,
             Style = _skin.PillButtonStyle, FocusVisualStyle = _skin.FocusVisual,
         };
         btn.ToolTip = new ToolTip { Content = tip, Style = _skin.ToolTipStyle };
