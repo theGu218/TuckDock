@@ -6,6 +6,8 @@
 
 - **块1 视觉基座**：提交 `51bbeb1`。增量双 Skin + 静态门面保签名，应用中心零波及；集成态验证见块3 条目（BUILD OK / 单测 148/148 / 探针全绿）。
 - **块2 窗壳与内容层**：提交 `884e5c9`。本地实测：BUILD OK；单测 `PASSED: 148  FAILED: 0`；`probe/settings.ps1` 10/10、`probe/settings-modal.ps1` 15/15（MODAL OK）、`probe/catalog.ps1` 25/25、`probe/keyclick.ps1` OK、`probe/preview.ps1` **95/95**（桌面页一屏断言改为反射 `_body` 取滚动容器，适配新窗壳）；`verify.ps1` 自渲染截图目视核对玻璃窗壳/竖Dock/发丝分组行/自绘下拉。
+- **块3 调音台预览（计划块5+6 合并）**：提交 `417bc3f`。合并原因：预览静态与动效/消息同处 `SettingsPreviewDock.cs` 单文件，拆提交会产生不可编译中间态。本地实测：BUILD OK；单测 148/148；`probe/settings.ps1` **13/13**（新增预览播放/角标开关断言）、modal 15/15、catalog 25/25、keyclick OK、preview 95/95；`verify.ps1` 六张自渲染截图目视核对（`docs/dock-window.*.png`）。
+- **汇总与发布状态**：3 笔代码提交 `51bbeb1` / `884e5c9` / `417bc3f` + 3 笔文档提交，**全部仅本地**：未 push、未 tag、未 Release、未 bump 版本（待 antigravity 功能修复后统一决定）。CI 顺延到推送后验证；实机手感待用户确认。
 
 ## 2026-12-30 · v1.4.3 正式版验证（点击一键最小化、版本化启动器归并、新消息强提醒与隐藏态探头/底边呼吸光条）
 

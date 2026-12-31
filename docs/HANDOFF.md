@@ -77,13 +77,13 @@
 $tmp = Join-Path $env:TEMP 'TuckDock-dev-check'
 $env:TUCKDOCK_OUTPUT = $tmp
 powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
-powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\run-tests.ps1   # 当前基准：PASSED: 146  FAILED: 0
+powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\run-tests.ps1   # 当前基准：PASSED: 148  FAILED: 0
 
 # 2) 核心窗口 UI 探针（不碰用户真实桌面与配置）
 $exe = Join-Path $tmp 'TuckDock.exe'
 & $exe --integrity                                                          # 期望：integrity=Medium
 powershell.exe -NoProfile -STA -File .\probe\settings-modal.ps1 -Exe $exe   # 15/15 PASS
-powershell.exe -NoProfile -STA -File .\probe\settings.ps1 -Exe $exe         # 10/10 PASS
+powershell.exe -NoProfile -STA -File .\probe\settings.ps1 -Exe $exe         # 13/13 PASS
 powershell.exe -NoProfile -STA -File .\probe\catalog.ps1 -Exe $exe          # 25/25 PASS
 powershell.exe -NoProfile -STA -File .\probe\launch.ps1 -Exe $exe           # 4/4 PASS（含 explorer 父进程校验）
 powershell.exe -NoProfile -STA -File .\probe\keyclick.ps1 -Exe $exe         # 3/3 PASS
@@ -95,6 +95,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\publish.ps1
 ```
 
 > 涉及真实桌面与任务栏的 `probe/shell.ps1`、`probe/visibility.ps1` 仅在用户主动退出 TuckDock 且桌面与任务栏均可见时手动执行。
+
+> **2026-12-31 本地状态**：设置窗玻璃同源改造（方案B + 竖Dock + 调音台预览）已落地，3 笔代码提交 `51bbeb1` / `884e5c9` / `417bc3f` **仅本地**——未 push、未 tag、未 Release、未 bump 版本；单测基准 148、settings 探针 13 项。待 antigravity 修完功能后统一推送并补 CI 验证。
 
 ---
 
