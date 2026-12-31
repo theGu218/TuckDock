@@ -26,7 +26,7 @@ public sealed partial class SettingsWindow
     {
         Button Command(string label, Action action, bool subtle = false)
         {
-            var button = SettingsTheme.StyledButton(label, () => {
+            var button = _skin.StyledButton(label, () => {
                 double position = _body.VerticalOffset;
                 action();
                 Build(4);
@@ -47,7 +47,7 @@ public sealed partial class SettingsWindow
 
             var icon = DockWindow.Artwork(item);
             if (icon is TextBlock glyph) { glyph.Foreground = _blue; glyph.Effect = null; }
-            var label = SettingsTheme.Label(item.Name + (item.IsGroup ? $"  ({item.Children!.Count})" : ""),
+            var label = _skin.Label(item.Name + (item.IsGroup ? $"  ({item.Children!.Count})" : ""),
                 13.5, _ink, ellipsis: true, margin: new Thickness(8, 0, 8, 0));
             label.ToolTip = item.IsGroup ? item.Name : item.Path;
 
@@ -77,10 +77,10 @@ public sealed partial class SettingsWindow
         if (apps.Length > 0)
         {
             Section("应用启动方式", "Launch behavior");
-            var target = new ComboBox { ItemsSource = apps, DisplayMemberPath = "Name", Width = 196, Padding = new Thickness(8, 5, 8, 5) };
+            var target = new ComboBox { ItemsSource = apps, DisplayMemberPath = "Name", Width = 196, Padding = new Thickness(8, 5, 8, 5), Style = _skin.ComboStyle };
             var mode = new ComboBox
             {
-                Name = "LaunchMode", Width = 196, Padding = new Thickness(8, 5, 8, 5),
+                Name = "LaunchMode", Width = 196, Padding = new Thickness(8, 5, 8, 5), Style = _skin.ComboStyle,
                 ItemsSource = new[] { L("智能唤起", "Smart"), L("优先复用已有实例", "Reuse existing"), L("始终请求启动", "Always launch") },
             };
             string key = "";
@@ -98,15 +98,15 @@ public sealed partial class SettingsWindow
             };
             target.SelectedIndex = 0;
             Card(
-                SettingsTheme.CardRow(L("选择已固定应用", "Pinned app"), null, target),
-                SettingsTheme.CardRow(L("点击图标时", "On click"),
+                _skin.CardRow(L("选择已固定应用", "Pinned app"), null, target),
+                _skin.CardRow(L("点击图标时", "On click"),
                     L("常驻托盘的软件（如代理工具）建议选“优先复用已有实例”。", "Choose Reuse for tray apps to avoid launching duplicates."), mode));
         }
 
         Section("最近取消固定", "Recently unpinned");
         if (_dock.Recent.Count == 0)
         {
-            Card(SettingsTheme.CardRow(L("暂无记录", "No history yet"),
+            Card(_skin.CardRow(L("暂无记录", "No history yet"),
                 L("最近取消固定的 30 项会保存在本机，可整组一键恢复。", "Up to 30 recently unpinned items stay here for quick restore."),
                 new TextBlock()));
         }

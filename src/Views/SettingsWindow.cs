@@ -7,6 +7,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using TuckDock.Models;
 using TuckDock.Services;
@@ -32,8 +33,10 @@ public sealed partial class SettingsWindow : Window
     private int _buildGen, _index;
     private bool _building, _showAdvancedTiming;
     private DispatcherTimer? _renderCoalesce;
-    private readonly SolidColorBrush _ink = SettingsTheme.Ink;
-    private readonly SolidColorBrush _blue = SettingsTheme.Accent;
+    private readonly SettingsTheme.Skin _skin = SettingsTheme.Skin.Glass;
+    private readonly SolidColorBrush _ink = SettingsTheme.Skin.Glass.Ink;
+    private SolidColorBrush _blue = SettingsTheme.Skin.Glass.Accent;
+    private Border _titleDot = null!;
 
     public SettingsWindow(AppSettings settings, DockWindow dock, Action onChanged, int initialPage = 0)
     {
@@ -42,41 +45,80 @@ public sealed partial class SettingsWindow : Window
         _changed = onChanged;
         _onUpdateStateChanged = () => Dispatcher.BeginInvoke(new Action(HandleUpdateStateChanged));
         _dock.Updates.StateChanged += _onUpdateStateChanged;
-        Width = 740;
+        Width = 780;
         Height = Math.Min(680, SystemParameters.WorkArea.Height - 24);
-        MinWidth = 580;
+        MinWidth = 620;
         MinHeight = 420;
         FontFamily = new FontFamily("Microsoft YaHei UI, Segoe UI");
         FontSize = 14;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
-        Background = SettingsTheme.PageBg;
+        // 方案B 玻璃窗壳：自绘标题栏 + 圆角 8 + DWM 圆角模糊；截图模式用不透明底保证证据可读
+        WindowStyle = WindowStyle.None;
+        AllowsTransparency = true;
+        ResizeMode = ResizeMode.NoResize;
+        Background = Brushes.Transparent;
         Foreground = _ink;
 
-        var layout = new Grid { Background = SettingsTheme.PageBg };
-        layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(178) });
-        layout.ColumnDefinitions.Add(new ColumnDefinition());
+        var shell = new Border
+        {
+            CornerRadius = new CornerRadius(8),
+            Background = _dock.IsPreview ? SettingsTheme.Skin.Brush(22, 28, 40) : _skin.WindowBg,
+            BorderBrush = _skin.WindowBorder, BorderThickness = new Thickness(1),
+        };
+        var layout = new Grid();
+        layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         layout.RowDefinitions.Add(new RowDefinition());
 
-        var sidebar = new Border
+        var titleBar = new Grid { Height = 38 };
+        var titleText = _skin.HStack(
+            _titleDot = new Border { Width = 12, Height = 12, CornerRadius = new CornerRadius(4), Background = _skin.AccentRaw, Margin = new Thickness(0, 0, 9, 0), VerticalAlignment = VerticalAlignment.Center },
+            _skin.Label(T("settings.title"), 12, _skin.TitleInk));
+        titleText.Margin = new Thickness(14, 0, 0, 0);
+        titleText.VerticalAlignment = VerticalAlignment.Center;
+        titleBar.Children.Add(titleText);
+        var caps = _skin.HStack(
+            NavCaption("─", L("最小化", "Minimize"), () => WindowState = WindowState.Minimized),
+            NavCaption("✕", L("关闭", "Close"), Close));
+        caps.HorizontalAlignment = HorizontalAlignment.Right;
+        caps.Margin = new Thickness(0, 0, 6, 0);
+        titleBar.Children.Add(caps);
+        titleBar.MouseLeftButtonDown += (_, e) => { if (e.ButtonState == MouseButtonState.Pressed) DragMove(); };
+        Grid.SetRow(titleBar, 0);
+
+        _notice.Background = _skin.WarnBg;
+        _notice.BorderBrush = _skin.WarnBorder;
+        _notice.BorderThickness = new Thickness(0, 0, 0, 1);
+        Grid.SetRow(_notice, 1);
+
+        var body = new Grid();
+        body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(64) });
+        body.ColumnDefinitions.Add(new ColumnDefinition());
+        _nav.Orientation = Orientation.Vertical;
+        _nav.HorizontalAlignment = HorizontalAlignment.Center;
+        var rail = new Border
         {
-            Background = SettingsTheme.SidebarBg, BorderBrush = SettingsTheme.CardBorder,
-            BorderThickness = new Thickness(0, 0, 1, 0), Padding = new Thickness(12, 22, 12, 14), Child = _nav,
+            Background = _skin.RailBg, BorderBrush = _skin.Hairline,
+            BorderThickness = new Thickness(0, 0, 1, 0), Padding = new Thickness(0, 14, 0, 16), Child = _nav,
         };
         _body = new ScrollViewer
         {
-            Content = _page, Padding = new Thickness(24, 18, 22, 16),
+            Content = _page, Padding = new Thickness(22, 20, 28, 26),
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto, FocusVisualStyle = null, Focusable = false,
         };
-        _body.Resources.Add(typeof(ScrollBar), SettingsTheme.SlimScrollBarStyle);
-        Grid.SetRow(sidebar, 1);
-        Grid.SetRow(_body, 1);
+        _body.Resources.Add(typeof(ScrollBar), _skin.SlimScrollBarStyle);
         Grid.SetColumn(_body, 1);
-        Grid.SetColumnSpan(_notice, 2);
-        layout.Children.Add(sidebar);
-        layout.Children.Add(_body);
+        body.Children.Add(rail);
+        body.Children.Add(_body);
+        Grid.SetRow(body, 2);
+
+        layout.Children.Add(titleBar);
         layout.Children.Add(_notice);
-        Content = layout;
+        layout.Children.Add(body);
+        shell.Child = layout;
+        Content = shell;
+        SourceInitialized += (_, _) => ApplyShellGlass();
+        SizeChanged += (_, _) => ApplyShellGlass();
 
         Build(Math.Max(0, Math.Min(6, initialPage)));
         KeyDown += (_, e) => { if (e.Key == Key.Escape) Close(); };
@@ -106,14 +148,49 @@ public sealed partial class SettingsWindow : Window
     internal void ShowDesktopPage() => Build(5);
     internal void ShowAboutPage() => Build(6);
 
-    private void Section(string zh, string en, bool first = false) =>
-        _page.Children.Add(SettingsTheme.SectionTitle(L(zh, en), first));
+    private static SolidColorBrush Freeze(Color c) { var b = new SolidColorBrush(c); b.Freeze(); return b; }
 
-    private void Card(params UIElement[] rows) => _page.Children.Add(SettingsTheme.Card(rows));
+    private void ApplyShellGlass()
+    {
+        // 截图/探针模式不启用 DWM 模糊，自渲染证据用不透明底
+        if (!_dock.IsPreview) ShellActions.Glass(this, 8, 70, true);
+    }
+
+    private Button NavCaption(string glyph, string tip, Action click)
+    {
+        var btn = new Button
+        {
+            Content = glyph, FontSize = 12, Width = 44, Height = 32,
+            Style = _skin.PillButtonStyle, FocusVisualStyle = _skin.FocusVisual,
+        };
+        btn.ToolTip = new ToolTip { Content = tip, Style = _skin.ToolTipStyle };
+        btn.Click += (_, _) => click();
+        return btn;
+    }
+
+    /// <summary>竖Dock 悬停放大上浮（主栏同源动效），尊重动画开关。</summary>
+    private static void NavHover(Button btn, bool enter, bool animate)
+    {
+        var scale = new ScaleTransform();
+        var move = new TranslateTransform();
+        btn.RenderTransform = new TransformGroup { Children = { scale, move } };
+        btn.RenderTransformOrigin = new Point(.5, .5);
+        double s = enter ? 1.12 : 1, x = enter ? 3 : 0;
+        if (!animate) { scale.ScaleX = scale.ScaleY = s; move.X = x; return; }
+        var dur = TimeSpan.FromMilliseconds(140);
+        scale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(s, dur));
+        scale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(s, dur));
+        move.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(x, dur));
+    }
+
+    private void Section(string zh, string en, bool first = false) =>
+        _page.Children.Add(_skin.SectionTitle(L(zh, en), first));
+
+    private void Card(params UIElement[] rows) => _page.Children.Add(_skin.Card(rows));
 
     private void AddResetButton(string zh, string en, Action reset, int page)
     {
-        var btn = SettingsTheme.StyledButton(L(zh, en), () => { reset(); Save(); Build(page); }, subtle: true, margin: new Thickness(0, 8, 0, 0));
+        var btn = _skin.StyledButton(L(zh, en), () => { reset(); Save(); Build(page); }, subtle: true, margin: new Thickness(0, 8, 0, 0));
         btn.HorizontalAlignment = HorizontalAlignment.Left;
         _page.Children.Add(btn);
     }
@@ -136,40 +213,61 @@ public sealed partial class SettingsWindow : Window
         {
             _buildGen++;
             _index = index;
+            // 强调色跟随用户底板色：填色用原色、文字/滑环用可读提亮色
+            var tint = (Color)ColorConverter.ConvertFromString(_prefs.Tint);
+            _skin.AccentRaw = Freeze(tint);
+            _skin.AccentInk = SettingsTheme.Luminance(_prefs.Tint) > 150 ? SettingsTheme.Skin.Brush(30, 48, 75) : Brushes.White;
+            _skin.AccentRead = Freeze((Color)ColorConverter.ConvertFromString(SettingsTheme.ReadableAccent(_prefs.Tint)));
+            _blue = (SolidColorBrush)_skin.AccentRead;
+            if (_titleDot != null) _titleDot.Background = _skin.AccentRaw;
             _aboutNavBadge = null;
             _refreshAboutControls = null;
             Title = T("settings.title");
             string[] names = { T("settings.general"), T("settings.appearance"), "Dock", L("动画", "Animation"), L("应用管理", "Apps"), L("桌面与任务栏", "Desktop & tray"), L("关于与诊断", "About") };
             string[] glyphs = { "\uE713", "\uE790", "\uE74C", "\uE945", "\uE71D", "\uE7F4", "\uE946" };
             _nav.Children.Clear();
-            var brand = SettingsTheme.Label("TuckDock", 20, _blue, bold: true, margin: new Thickness(10, 0, 0, 20));
-            brand.FontWeight = FontWeights.Bold;
+            var brand = new Border
+            {
+                Width = 38, Height = 38, CornerRadius = new CornerRadius(10),
+                Background = new LinearGradientBrush(Color.FromRgb(46, 119, 229), Color.FromRgb(125, 180, 248), 135),
+                Margin = new Thickness(0, 0, 0, 14),
+                Child = new TextBlock { Text = "\uE74C", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 20, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
+            };
             _nav.Children.Add(brand);
             for (int i = 0; i < names.Length; i++)
             {
                 int id = i;
                 bool active = i == index;
-                var row = SettingsTheme.HStack(
-                    new Border { Width = 3, Height = 16, CornerRadius = new CornerRadius(1.5), Background = active ? _blue : Brushes.Transparent, Margin = new Thickness(0, 0, 8, 0) },
-                    SettingsTheme.IconGlyph(glyphs[i], 15, active ? _blue : SettingsTheme.Muted, new Thickness(0, 0, 10, 0)),
-                    new TextBlock { Text = names[i], FontSize = 13.5, Foreground = active ? _blue : _ink, FontWeight = active ? FontWeights.SemiBold : FontWeights.Medium, VerticalAlignment = VerticalAlignment.Center });
+                var cell = new Grid { Width = 44, Height = 44 };
+                cell.Children.Add(_skin.IconGlyph(glyphs[i], 20, active ? Brushes.White : _skin.Muted));
+                cell.Children.Add(new System.Windows.Shapes.Ellipse
+                {
+                    Width = 4, Height = 4, Fill = Brushes.White,
+                    HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom,
+                    Margin = new Thickness(0, 0, 0, 3),
+                    Visibility = active ? Visibility.Visible : Visibility.Collapsed,
+                });
                 if (i == 6)
                 {
-                    _aboutNavBadge = SettingsTheme.UpdateDot(new Thickness(6, 0, 0, 0), _dock.Updates.HasUpdate);
-                    row.Children.Add(_aboutNavBadge);
+                    _aboutNavBadge = _skin.UpdateDot(new Thickness(0, 3, 3, 0), _dock.Updates.HasUpdate);
+                    _aboutNavBadge.HorizontalAlignment = HorizontalAlignment.Right;
+                    _aboutNavBadge.VerticalAlignment = VerticalAlignment.Top;
+                    cell.Children.Add(_aboutNavBadge);
                 }
-                _nav.Children.Add(DockWindow.ButtonTile(new Border
-                {
-                    Background = active ? SettingsTheme.NavActiveBg : Brushes.Transparent,
-                    CornerRadius = new CornerRadius(9), Padding = new Thickness(6, 9, 8, 9),
-                    Margin = new Thickness(0, 1, 0, 1), Child = row,
-                }, names[i], () => Build(id)));
+                var btn = new Button { Content = cell, Style = _skin.NavButtonStyle, FocusVisualStyle = _skin.FocusVisual };
+                btn.ToolTip = new ToolTip { Content = names[i], Style = _skin.ToolTipStyle };
+                System.Windows.Automation.AutomationProperties.SetName(btn, names[i]);
+                btn.Click += (_, _) => Build(id);
+                bool animate = _prefs.Motion && SystemParameters.ClientAreaAnimation;
+                btn.MouseEnter += (_, _) => NavHover(btn, true, animate);
+                btn.MouseLeave += (_, _) => NavHover(btn, false, animate);
+                _nav.Children.Add(btn);
             }
             _section = names[index];
             RefreshNotice();
             _body.ScrollToTop();
             _page.Children.Clear();
-            _page.Children.Add(SettingsTheme.Label(names[index], 21, _ink, bold: true, margin: new Thickness(2, 0, 0, 12)));
+            _page.Children.Add(_skin.Label(names[index], 22, _ink, bold: true, margin: new Thickness(2, 0, 0, 18)));
 
             switch (index)
             {
@@ -190,10 +288,10 @@ public sealed partial class SettingsWindow : Window
         if (_prefs.OfferLayout)
         {
             Section("新版推荐布局", "Recommended layout", first: true);
-            var actions = SettingsTheme.HStack(
-                SettingsTheme.StyledButton(L("应用推荐布局", "Use recommended"), () => { _prefs.ChooseLayout(true); Save(); Build(0); }, primary: true),
-                SettingsTheme.StyledButton(L("保留当前布局", "Keep current"), () => { _prefs.ChooseLayout(false); Save(); Build(0); }, subtle: true, margin: new Thickness(8, 0, 0, 0)));
-            Card(SettingsTheme.CardRow(L("一键切换推荐外观与隐藏规则", "Switch to recommended look & hiding"),
+            var actions = _skin.HStack(
+                _skin.StyledButton(L("应用推荐布局", "Use recommended"), () => { _prefs.ChooseLayout(true); Save(); Build(0); }, primary: true),
+                _skin.StyledButton(L("保留当前布局", "Keep current"), () => { _prefs.ChooseLayout(false); Save(); Build(0); }, subtle: true, margin: new Thickness(8, 0, 0, 0)));
+            Card(_skin.CardRow(L("一键切换推荐外观与隐藏规则", "Switch to recommended look & hiding"),
                 L("保留你已固定的应用与文件夹，启用 44 号图标与玻璃外观。", "Keeps all your pinned apps and folders, using 44px icons and glass."),
                 actions));
         }
@@ -207,14 +305,14 @@ public sealed partial class SettingsWindow : Window
             SwitchRow(L("拖入时收纳桌面快捷方式", "Collect desktop shortcuts on drop"),
                 L("默认只固定入口；开启后会收进本机收纳目录，取消固定时还原到桌面。", "Off by default. Moves personal desktop .lnk/.url into storage and restores on unpin."),
                 _prefs.Collect, v => _prefs.Collect = v, name: "CollectShortcuts"),
-            SettingsTheme.CardRow(L("收纳目录", "Shortcut storage"),
+            _skin.CardRow(L("收纳目录", "Shortcut storage"),
                 L("查看已收纳的快捷方式，或返回上一级备份完整配置目录。", "Open storage folder, or go up one level to back up your data."),
-                SettingsTheme.StyledButton(L("打开目录", "Open folder"), _dock.OpenStorage, subtle: true)));
+                _skin.StyledButton(L("打开目录", "Open folder"), _dock.OpenStorage, subtle: true)));
 
         Section("语言", "Language");
-        Card(SettingsTheme.CardRow(L("界面语言", "Display language"),
+        Card(_skin.CardRow(L("界面语言", "Display language"),
             L("切换简体中文或英文，立即生效。", "Switch between Simplified Chinese and English immediately."),
-            SettingsTheme.StyledButton(L("切换到 English", "切换到简体中文"), () => {
+            _skin.StyledButton(L("切换到 English", "切换到简体中文"), () => {
                 _prefs.Language = Strings.Language == "en-US" ? "zh-CN" : "en-US";
                 Strings.Language = _prefs.Language;
                 Save();
@@ -246,7 +344,7 @@ public sealed partial class SettingsWindow : Window
             var swatch = new Button
             {
                 Width = 34, Height = 28, Background = (Brush)new BrushConverter().ConvertFromString(hex),
-                Style = SettingsTheme.PillButtonStyle, Padding = new Thickness(0), Margin = new Thickness(0, 0, 8, 0),
+                Style = _skin.SwatchStyle, Padding = new Thickness(0), Margin = new Thickness(0, 0, 8, 0),
                 ToolTip = hex, Foreground = hex == "#213047" ? Brushes.White : _ink,
                 Content = !_prefs.FollowTheme && hex == _prefs.Tint ? "✓" : "",
             };
@@ -254,9 +352,9 @@ public sealed partial class SettingsWindow : Window
             colors.Children.Add(swatch);
         }
         Card(
-            SettingsTheme.CardRow(L("预设配色", "Presets"), L("选择任意预设将自动关闭“跟随系统主题”。", "Picking a preset disables Follow Windows theme."), colors),
-            SettingsTheme.CardRow(L("自定义颜色", "Custom color"), L("从调色板任选底板颜色。", "Pick any tint color from the palette."),
-                SettingsTheme.StyledButton(L("选择颜色…", "Choose…"), () => {
+            _skin.CardRow(L("预设配色", "Presets"), L("选择任意预设将自动关闭“跟随系统主题”。", "Picking a preset disables Follow Windows theme."), colors),
+            _skin.CardRow(L("自定义颜色", "Custom color"), L("从调色板任选底板颜色。", "Pick any tint color from the palette."),
+                _skin.StyledButton(L("选择颜色…", "Choose…"), () => {
                     using var picker = new System.Windows.Forms.ColorDialog { FullOpen = true, Color = System.Drawing.ColorTranslator.FromHtml(_prefs.Tint) };
                     if (picker.ShowDialog(new PickerOwner(this)) == System.Windows.Forms.DialogResult.OK)
                     {
@@ -289,7 +387,7 @@ public sealed partial class SettingsWindow : Window
         Section("显示与隐藏", "Visibility & hiding", first: true);
         var hideRows = new List<UIElement>
         {
-            SettingsTheme.CardRow(L("隐藏方式", "Hide mode"),
+            _skin.CardRow(L("隐藏方式", "Hide mode"),
                 L("自动隐藏会在有窗口时快速下沉、纯桌面时慢收；智能隐藏只在窗口挡住时下沉。", "Auto-hide sinks quickly with windows and slowly on empty desktop; Smart hide dodges overlapping windows."),
                 modeBox),
         };
@@ -311,10 +409,10 @@ public sealed partial class SettingsWindow : Window
                 AppSettings.RevealSensitivityTier(_prefs.EdgeMs, _prefs.EdgePixels),
                 tier => { (_prefs.EdgeMs, _prefs.EdgePixels) = AppSettings.RevealSensitivityValues(tier, _prefs.EdgeMs, _prefs.EdgePixels); Save(); Build(2); }));
 
-            var advBtn = SettingsTheme.StyledButton(_showAdvancedTiming ? L("收起 ▴", "Hide ▴") : L("展开 ▸", "Expand ▸"),
+            var advBtn = _skin.StyledButton(_showAdvancedTiming ? L("收起 ▴", "Hide ▴") : L("展开 ▸", "Expand ▸"),
                 () => { _showAdvancedTiming = !_showAdvancedTiming; Build(2); }, subtle: true);
             advBtn.Padding = new Thickness(10, 4, 10, 4);
-            hideRows.Add(SettingsTheme.CardRow(L("高级（精确数值）", "Advanced (exact values)"),
+            hideRows.Add(_skin.CardRow(L("高级（精确数值）", "Advanced (exact values)"),
                 L("手动微调收起秒数、触底延迟与触发边缘宽度。", "Fine-tune exact seconds, dwell delay, and edge thickness."),
                 advBtn));
             if (_showAdvancedTiming)
@@ -371,7 +469,7 @@ public sealed partial class SettingsWindow : Window
             SwitchRow(L("开始菜单按钮", "Start button"), null, _prefs.Start, v => _prefs.Start = v),
             SwitchRow(L("Windows 搜索按钮", "Search button"), null, _prefs.Search, v => _prefs.Search = v),
             SwitchRow(L("正在运行的应用", "Running applications"), null, _prefs.Running, v => _prefs.Running = v),
-            SettingsTheme.CardRow(L("同一应用多窗口预览", "Multiple windows preview"),
+            _skin.CardRow(L("同一应用多窗口预览", "Multiple windows preview"),
                 L("悬停多窗口图标时展示实时缩略图或简洁标题列表。", "Show live thumbnails or a simple title list on hover."),
                 Combo(new[] { L("显示实时缩略图", "Live thumbnails"), L("只显示标题列表", "Title list only") },
                     _prefs.ListOnly ? 1 : 0, idx => { _prefs.ListOnly = idx == 1; Save(); }, width: 170)));
@@ -401,11 +499,11 @@ public sealed partial class SettingsWindow : Window
     private void BuildAnimationPage()
     {
         var headRow = new System.Windows.Controls.DockPanel { Margin = new Thickness(2, 2, 0, 6) };
-        var previewBtn = SettingsTheme.StyledButton(L("预览收起和展开", "Preview motion"), _dock.PreviewMotion);
+        var previewBtn = _skin.StyledButton(L("预览收起和展开", "Preview motion"), _dock.PreviewMotion);
         previewBtn.Padding = new Thickness(12, 4, 12, 4);
         System.Windows.Controls.DockPanel.SetDock(previewBtn, Dock.Right);
         headRow.Children.Add(previewBtn);
-        headRow.Children.Add(SettingsTheme.Label(L("展开与收起", "Reveal & hide"), 13.5, _ink, bold: true));
+        headRow.Children.Add(_skin.Label(L("展开与收起", "Reveal & hide"), 13.5, _ink, bold: true));
         _page.Children.Add(headRow);
 
         Card(
@@ -455,9 +553,9 @@ public sealed partial class SettingsWindow : Window
                 new[] { L("跟随主栏规则", "Follow Dock"), L("定时收起", "Auto-hide"), L("始终显示", "Always show") },
                 _prefs.StatusMode, v => _prefs.StatusMode = v, padY: 7));
 
-        var actions = SettingsTheme.HStack(
-            SettingsTheme.StyledButton(L("恢复桌面与任务栏", "Restore desktop & taskbar"), () => { _dock.Restore(); Build(5); }, primary: true),
-            SettingsTheme.StyledButton(L("Windows 任务栏设置", "Windows taskbar settings"),
+        var actions = _skin.HStack(
+            _skin.StyledButton(L("恢复桌面与任务栏", "Restore desktop & taskbar"), () => { _dock.Restore(); Build(5); }, primary: true),
+            _skin.StyledButton(L("Windows 任务栏设置", "Windows taskbar settings"),
                 () => ItemLauncher.Open(new DockItem { Name = "Windows", Path = "ms-settings:taskbar" }), subtle: true, margin: new Thickness(10, 0, 0, 0)));
         actions.Margin = new Thickness(0, 6, 0, 0);
         _page.Children.Add(actions);
@@ -465,11 +563,11 @@ public sealed partial class SettingsWindow : Window
         Section("桌面新增收录", "Auto-collect desktop items");
         var folderBox = new TextBox
         {
-            Width = 150, Style = SettingsTheme.InputStyle, MaxLength = 40,
+            Width = 150, Style = _skin.InputStyle, MaxLength = 40,
             Text = string.IsNullOrWhiteSpace(_prefs.WatchFolder) ? "桌面新增" : _prefs.WatchFolder,
         };
         System.Windows.Automation.AutomationProperties.SetName(folderBox, L("收录到主栏文件夹", "Dock folder"));
-        SettingsTheme.BindCommit(folderBox, () =>
+        _skin.BindCommit(folderBox, () =>
         {
             string value = string.IsNullOrWhiteSpace(folderBox.Text) ? "桌面新增" : folderBox.Text.Trim();
             folderBox.Text = value;
@@ -483,44 +581,44 @@ public sealed partial class SettingsWindow : Window
                 L("桌面新增或创建的文件、文件夹、快捷方式自动加入应用中心，并在主栏的这个文件夹里显示；桌面删除后同步移除。",
                   "Files, folders and shortcuts added to the desktop join the App Center and appear in this dock folder; removals sync too."),
                 _prefs.WatchDesktop, v => { _prefs.WatchDesktop = v; _dock.ApplyDesktopWatch(); }, padY: 7),
-            SettingsTheme.CardRow(L("收录到主栏文件夹", "Dock folder"), null, folderBox, padY: 7));
+            _skin.CardRow(L("收录到主栏文件夹", "Dock folder"), null, folderBox, padY: 7));
     }
 
     private void BuildAboutPage()
     {
         string ver = UpdateChecker.CurrentVersion;
         Section("版本信息", "Version", first: true);
-        Card(SettingsTheme.CardRow($"TuckDock  {ver}",
+        Card(_skin.CardRow($"TuckDock  {ver}",
             $"MIT  ·  Windows {Environment.OSVersion.Version}  ·  github.com/theGu218/TuckDock",
-            SettingsTheme.StyledButton(L("更新日志", "Changelog"),
+            _skin.StyledButton(L("更新日志", "Changelog"),
                 () => ItemLauncher.Open(new DockItem { Name = "Changelog", Path = "https://github.com/theGu218/TuckDock/blob/main/CHANGELOG.md" }), subtle: true)));
 
         var updates = _dock.Updates;
         _aboutRenderedTag = updates.Latest?.Tag;
 
-        var updateHeader = SettingsTheme.HStack(SettingsTheme.Label(L("软件更新", "Software updates"), 13.5, _ink, bold: true));
+        var updateHeader = _skin.HStack(_skin.Label(L("软件更新", "Software updates"), 13.5, _ink, bold: true));
         updateHeader.Margin = new Thickness(2, 16, 0, 6);
         if (updates.HasUpdate && updates.Latest != null)
         {
-            updateHeader.Children.Add(SettingsTheme.UpdateDot(new Thickness(7, 0, 6, 0)));
+            updateHeader.Children.Add(_skin.UpdateDot(new Thickness(7, 0, 6, 0)));
             updateHeader.Children.Add(new Border
             {
-                Background = SettingsTheme.DangerBg, BorderBrush = SettingsTheme.DangerBorder, BorderThickness = new Thickness(1),
+                Background = _skin.DangerBg, BorderBrush = _skin.DangerBorder, BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(10), Padding = new Thickness(8, 1, 8, 1), VerticalAlignment = VerticalAlignment.Center,
-                Child = SettingsTheme.Label(L($"新版本 {updates.Latest.Tag}", $"New {updates.Latest.Tag}"), 11.5, SettingsTheme.DangerText, bold: true),
+                Child = _skin.Label(L($"新版本 {updates.Latest.Tag}", $"New {updates.Latest.Tag}"), 11.5, _skin.DangerText, bold: true),
             });
         }
         _page.Children.Add(updateHeader);
 
         int gen = _buildGen;
-        var statusText = SettingsTheme.Label("", 12.5, SettingsTheme.Muted, wrap: true);
+        var statusText = _skin.Label("", 12.5, _skin.Muted, wrap: true);
         var progressBar = new ProgressBar
         {
             Minimum = 0, Maximum = 100, Height = 6, Margin = new Thickness(0, 8, 0, 0),
-            Foreground = _blue, Background = SettingsTheme.TrackMuted, BorderThickness = new Thickness(0),
+            Foreground = _blue, Background = _skin.TrackMuted, BorderThickness = new Thickness(0),
             Visibility = Visibility.Collapsed,
         };
-        var fallbackLink = SettingsTheme.StyledButton(L("网络异常？手动前往发布页", "Open release page manually"), () => {
+        var fallbackLink = _skin.StyledButton(L("网络异常？手动前往发布页", "Open release page manually"), () => {
             string tag = updates.Latest?.Tag ?? "";
             string url = tag.Length > 0
                 ? "https://github.com/theGu218/TuckDock/releases/tag/" + tag
@@ -532,11 +630,11 @@ public sealed partial class SettingsWindow : Window
         fallbackLink.HorizontalAlignment = HorizontalAlignment.Left;
         fallbackLink.Visibility = Visibility.Collapsed;
 
-        var checkBtn = SettingsTheme.StyledButton(L("检查更新", "Check now"), async () => {
+        var checkBtn = _skin.StyledButton(L("检查更新", "Check now"), async () => {
             _diagFeedback = null;
             await updates.CheckAsync(_prefs, Save, silent: false);
         });
-        var updateNowBtn = SettingsTheme.StyledButton(L("更新到最新版", "Update now"), async () => {
+        var updateNowBtn = _skin.StyledButton(L("更新到最新版", "Update now"), async () => {
             if (updates.IsDownloading) { updates.CancelDownload(); return; }
             if (updates.HasUpdate) await updates.DownloadAndApplyAsync(() => _dock.ExitApplication());
         }, primary: true, margin: new Thickness(8, 0, 0, 0));
@@ -544,15 +642,15 @@ public sealed partial class SettingsWindow : Window
         void RefreshAboutControls()
         {
             if (_buildGen != gen) return;
-            if (!string.IsNullOrEmpty(_diagFeedback)) { statusText.Text = _diagFeedback; statusText.Foreground = SettingsTheme.Muted; }
-            else if (!string.IsNullOrEmpty(updates.ErrorText)) { statusText.Text = updates.ErrorText; statusText.Foreground = SettingsTheme.ErrorText; }
-            else if (!string.IsNullOrEmpty(updates.StatusText)) { statusText.Text = updates.StatusText; statusText.Foreground = updates.HasUpdate ? _ink : SettingsTheme.Muted; }
+            if (!string.IsNullOrEmpty(_diagFeedback)) { statusText.Text = _diagFeedback; statusText.Foreground = _skin.Muted; }
+            else if (!string.IsNullOrEmpty(updates.ErrorText)) { statusText.Text = updates.ErrorText; statusText.Foreground = _skin.ErrorText; }
+            else if (!string.IsNullOrEmpty(updates.StatusText)) { statusText.Text = updates.StatusText; statusText.Foreground = updates.HasUpdate ? _ink : _skin.Muted; }
             else
             {
                 statusText.Text = _prefs.LastUpdateCheckUtc == 0
                     ? L("启动后会自动检测更新，也可手动点击检查。", "Checks automatically after startup, or click Check now.")
                     : L("上次检查：", "Last check: ") + new DateTime(_prefs.LastUpdateCheckUtc, DateTimeKind.Utc).ToLocalTime().ToString("g");
-                statusText.Foreground = SettingsTheme.Muted;
+                statusText.Foreground = _skin.Muted;
             }
             progressBar.Visibility = (updates.IsDownloading || updates.IsApplying) ? Visibility.Visible : Visibility.Collapsed;
             progressBar.IsIndeterminate = updates.IsApplying || (updates.IsDownloading && updates.TotalBytes <= 0);
@@ -571,7 +669,7 @@ public sealed partial class SettingsWindow : Window
         RefreshAboutControls();
 
         var statusStack = new StackPanel { Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center, Children = { statusText, progressBar, fallbackLink } };
-        var updateBtns = SettingsTheme.HStack(checkBtn, updateNowBtn);
+        var updateBtns = _skin.HStack(checkBtn, updateNowBtn);
         updateBtns.VerticalAlignment = VerticalAlignment.Top;
         var statusRow = new Grid { Margin = new Thickness(14, 10, 14, 10) };
         statusRow.ColumnDefinitions.Add(new ColumnDefinition());
@@ -588,25 +686,25 @@ public sealed partial class SettingsWindow : Window
         };
         if (updates.HasUpdate && updates.Latest != null)
         {
-            var notesBody = SettingsTheme.Label(UpdateService.FormatReleaseNotes(updates.Latest.Notes), 12.5, _ink, wrap: true);
+            var notesBody = _skin.Label(UpdateService.FormatReleaseNotes(updates.Latest.Notes), 12.5, _ink, wrap: true);
             notesBody.LineHeight = 20;
             var notesScroll = new ScrollViewer { MaxHeight = 165, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false, Content = notesBody };
-            notesScroll.Resources.Add(typeof(ScrollBar), SettingsTheme.SlimScrollBarStyle);
+            notesScroll.Resources.Add(typeof(ScrollBar), _skin.SlimScrollBarStyle);
             updateCardRows.Add(new StackPanel
             {
                 Margin = new Thickness(14, 10, 14, 12),
                 Children =
                 {
-                    SettingsTheme.Label(L($"本次更新内容（{updates.Latest.Tag}）", $"What's new in {updates.Latest.Tag}"), 12.5, _ink, bold: true, margin: new Thickness(0, 0, 0, 6)),
-                    new Border { Background = SettingsTheme.SoftSurface, BorderBrush = SettingsTheme.SoftBorder, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(12, 10, 10, 10), Child = notesScroll },
+                    _skin.Label(L($"本次更新内容（{updates.Latest.Tag}）", $"What's new in {updates.Latest.Tag}"), 12.5, _ink, bold: true, margin: new Thickness(0, 0, 0, 6)),
+                    new Border { Background = _skin.SoftSurface, BorderBrush = _skin.SoftBorder, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(12, 10, 10, 10), Child = notesScroll },
                 },
             });
         }
         Card(updateCardRows.ToArray());
 
         Section("反馈与诊断", "Feedback & diagnostics");
-        var diagBtns = SettingsTheme.HStack(
-            SettingsTheme.StyledButton(L("复制诊断信息", "Copy diagnostics"), () => {
+        var diagBtns = _skin.HStack(
+            _skin.StyledButton(L("复制诊断信息", "Copy diagnostics"), () => {
                 string info = $"TuckDock {ver} | Windows {Environment.OSVersion.Version} | {DesktopIconService.GetProcessIntegrityLevel()} | log: {LogService.FilePath ?? "n/a"}";
                 try
                 {
@@ -616,23 +714,23 @@ public sealed partial class SettingsWindow : Window
                 }
                 catch (Exception ex) { LogService.Warn("复制诊断信息失败：" + ex.Message); }
             }, subtle: true),
-            SettingsTheme.StyledButton(T("settings.openlogs"), () => {
+            _skin.StyledButton(T("settings.openlogs"), () => {
                 if (LogService.FilePath != null) ItemLauncher.Open(new DockItem { Name = "Logs", Path = Path.GetDirectoryName(LogService.FilePath)! });
             }, subtle: true, margin: new Thickness(8, 0, 0, 0)));
 
         Card(
-            SettingsTheme.CardRow(L("提交问题或建议", "Report issue or idea"), L("打开 GitHub Issues 页面反馈体验问题。", "Open GitHub Issues to report bugs or suggest features."),
-                SettingsTheme.StyledButton(L("打开 Issues", "Open Issues"), () => ItemLauncher.Open(new DockItem { Name = "Issues", Path = "https://github.com/theGu218/TuckDock/issues/new/choose" }))),
-            SettingsTheme.CardRow(L("诊断信息与日志", "Diagnostics & logs"), L("复制版本、系统与运行级别信息，方便排查问题。", "Copy version, OS and integrity info for troubleshooting."), diagBtns));
+            _skin.CardRow(L("提交问题或建议", "Report issue or idea"), L("打开 GitHub Issues 页面反馈体验问题。", "Open GitHub Issues to report bugs or suggest features."),
+                _skin.StyledButton(L("打开 Issues", "Open Issues"), () => ItemLauncher.Open(new DockItem { Name = "Issues", Path = "https://github.com/theGu218/TuckDock/issues/new/choose" }))),
+            _skin.CardRow(L("诊断信息与日志", "Diagnostics & logs"), L("复制版本、系统与运行级别信息，方便排查问题。", "Copy version, OS and integrity info for troubleshooting."), diagBtns));
     }
 
     private void StartupControls(StartupState state, Func<bool, bool> apply)
     {
         if (state == StartupState.Unavailable)
         {
-            Card(SettingsTheme.CardRow(T("settings.autostart"),
+            Card(_skin.CardRow(T("settings.autostart"),
                 L("无法读取开机自启项。请检查权限后重新打开设置。", "Cannot read the startup entry. Check permissions and reopen Settings."),
-                SettingsTheme.Label(L("不可用", "Unavailable"), 12.5, SettingsTheme.Muted)));
+                _skin.Label(L("不可用", "Unavailable"), 12.5, _skin.Muted)));
             return;
         }
         void Change(bool enabled)
@@ -649,9 +747,9 @@ public sealed partial class SettingsWindow : Window
         var rows = new List<UIElement> { SwitchRow(T("settings.autostart"), T("settings.autostart.hint"), state != StartupState.Off, Change, save: false, name: "AutoStartToggle") };
         if (state == StartupState.Different)
         {
-            var repair = SettingsTheme.StyledButton(L("改用当前程序自启动", "Use this copy at startup"), () => Change(true), primary: true);
+            var repair = _skin.StyledButton(L("改用当前程序自启动", "Use this copy at startup"), () => Change(true), primary: true);
             repair.Name = "RepairStartup";
-            rows.Add(SettingsTheme.CardRow(L("检测到自启动指向旧路径", "Startup points to another copy"),
+            rows.Add(_skin.CardRow(L("检测到自启动指向旧路径", "Startup points to another copy"),
                 L("更新后将替换为当前程序路径。", "Replaces the previous startup command with this copy."), repair));
         }
         Card(rows.ToArray());
@@ -676,7 +774,7 @@ public sealed partial class SettingsWindow : Window
         _notice.Visibility = Visibility.Collapsed;
         string message = RecoveryNotice(_prefs);
         if (_prefs.SaveError == null && message.Length == 0) return;
-        var retry = SettingsTheme.StyledButton(_prefs.SaveError == null ? L("保存当前设置", "Save settings") : L("重试保存", "Retry save"),
+        var retry = _skin.StyledButton(_prefs.SaveError == null ? L("保存当前设置", "Save settings") : L("重试保存", "Retry save"),
             () => _dock.SavePreferences(retry: true), margin: new Thickness(12, 0, 0, 0));
         retry.Padding = new Thickness(12, 5, 12, 5);
         retry.VerticalAlignment = VerticalAlignment.Center;
@@ -688,7 +786,7 @@ public sealed partial class SettingsWindow : Window
         }
         if (_prefs.ReadBlocked)
             message += L("保存会使用当前设置，原文件另存为 .original。", " Saving uses the current settings and preserves the original as .original.");
-        var text = SettingsTheme.Label(message, 14, Brushes.SaddleBrown, wrap: true);
+        var text = _skin.Label(message, 14, _skin.WarnText, wrap: true);
         text.ToolTip = _prefs.SaveError;
         var row = new System.Windows.Controls.DockPanel();
         row.Children.Add(retry);
@@ -712,11 +810,11 @@ public sealed partial class SettingsWindow : Window
     }
 
     private UIElement SwitchRow(string title, string? subtitle, bool value, Action<bool> change, bool save = true, string? name = null, double padY = 10) =>
-        SettingsTheme.CardRow(title, subtitle, SettingsTheme.ToggleSwitch(value, v => { change(v); if (save) Save(); }, name: name, accessibleName: title), padY);
+        _skin.CardRow(title, subtitle, _skin.ToggleSwitch(value, v => { change(v); if (save) Save(); }, name: name, accessibleName: title), padY);
 
-    private static ComboBox Combo(string[] options, int selected, Action<int> change, double width = 175)
+    private ComboBox Combo(string[] options, int selected, Action<int> change, double width = 175)
     {
-        var box = new ComboBox { ItemsSource = options, SelectedIndex = selected, Width = width, Padding = new Thickness(8, 5, 8, 5) };
+        var box = new ComboBox { ItemsSource = options, SelectedIndex = selected, Width = width, Padding = new Thickness(8, 5, 8, 5), Style = _skin.ComboStyle };
         box.SelectionChanged += (_, _) => { if (box.SelectedIndex >= 0) change(box.SelectedIndex); };
         return box;
     }
@@ -725,21 +823,21 @@ public sealed partial class SettingsWindow : Window
     {
         var box = Combo(options, selected, idx => { change(idx); Save(); });
         System.Windows.Automation.AutomationProperties.SetName(box, title);
-        return SettingsTheme.CardRow(title, subtitle, box, padY);
+        return _skin.CardRow(title, subtitle, box, padY);
     }
 
     private UIElement TierRow(string title, string? subtitle, string[] options, int selected, Action<int> onPick)
     {
         var box = Combo(options, selected, idx => { if (idx < 3) onPick(idx); }, width: 165);
         System.Windows.Automation.AutomationProperties.SetName(box, title);
-        return SettingsTheme.CardRow(title, subtitle, box);
+        return _skin.CardRow(title, subtitle, box);
     }
 
     private UIElement NumberRow(string title, double min, double max, double value, Action<double> change)
     {
-        var box = new TextBox { Width = 96, Style = SettingsTheme.InputStyle, Text = value.ToString("0.###"), ToolTip = $"{min} – {max}" };
+        var box = new TextBox { Width = 96, Style = _skin.InputStyle, Text = value.ToString("0.###"), ToolTip = $"{min} – {max}" };
         System.Windows.Automation.AutomationProperties.SetName(box, title);
-        SettingsTheme.BindCommit(box, () =>
+        _skin.BindCommit(box, () =>
         {
             if (double.TryParse(box.Text, out var n) && !double.IsNaN(n))
             {
@@ -749,19 +847,19 @@ public sealed partial class SettingsWindow : Window
             }
             box.Text = value.ToString("0.###");
         });
-        return SettingsTheme.CardRow(title, null, box, padY: 8);
+        return _skin.CardRow(title, null, box, padY: 8);
     }
 
     private UIElement SliderRow(string title, string? subtitle, int min, int max, int current, Action<int> change, string suffix = "")
     {
-        var value = SettingsTheme.Label(current + suffix, 13, _blue, bold: true, margin: new Thickness(8, 0, 0, 0));
+        var value = _skin.Label(current + suffix, 13, _blue, bold: true, margin: new Thickness(8, 0, 0, 0));
         value.Width = 52;
         value.TextAlignment = TextAlignment.Right;
-        var slider = new Slider { Minimum = min, Maximum = max, Value = current, Width = 170, Style = SettingsTheme.SliderStyle, IsSnapToTickEnabled = true };
+        var slider = new Slider { Minimum = min, Maximum = max, Value = current, Width = 170, Style = _skin.SliderStyle, IsSnapToTickEnabled = true, Foreground = _blue };
         System.Windows.Automation.AutomationProperties.SetName(slider, title);
         slider.ValueChanged += (_, _) => { value.Text = slider.Value.ToString("0") + suffix; change((int)slider.Value); QueueRender(); };
         slider.PreviewMouseLeftButtonUp += (_, _) => Save();
         slider.KeyUp += (_, _) => Save();
-        return SettingsTheme.CardRow(title, subtitle, SettingsTheme.HStack(slider, value));
+        return _skin.CardRow(title, subtitle, _skin.HStack(slider, value));
     }
 }

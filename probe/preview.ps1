@@ -228,7 +228,7 @@ try {
     $prefs.GetType().GetMethod('ShowDesktopPage',$flags).Invoke($prefs,@())
     $prefs.UpdateLayout()
     if ([Windows.SystemParameters]::WorkArea.Height -ge 630) {
-        Test-Condition ($prefs.Content.Children[1].ScrollableHeight -lt 1) 'Desktop and taskbar page fits'
+        Test-Condition ($prefs.GetType().GetField('_body',$flags).GetValue($prefs).ScrollableHeight -lt 1) 'Desktop and taskbar page fits'
     }
     $prefs.Close()
     $persisted = [TuckDock.Services.DockConfigService]::new($dir).Load()
