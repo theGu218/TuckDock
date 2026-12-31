@@ -36,6 +36,7 @@ public sealed partial class SettingsWindow : Window
     private readonly SettingsTheme.Skin _skin = SettingsTheme.Skin.Glass;
     private readonly SolidColorBrush _ink = SettingsTheme.Skin.Glass.Ink;
     private SolidColorBrush _blue = SettingsTheme.Skin.Glass.Accent;
+    private SettingsPreviewDock? _preview;
     private Border _titleDot = null!;
 
     public SettingsWindow(AppSettings settings, DockWindow dock, Action onChanged, int initialPage = 0)
@@ -126,6 +127,7 @@ public sealed partial class SettingsWindow : Window
         {
             _dock.Updates.StateChanged -= _onUpdateStateChanged;
             _refreshAboutControls = null;
+            _preview?.Dispose();
             _renderCoalesce?.Stop();
             _renderCoalesce = null;
         };
@@ -268,6 +270,11 @@ public sealed partial class SettingsWindow : Window
             _body.ScrollToTop();
             _page.Children.Clear();
             _page.Children.Add(_skin.Label(names[index], 22, _ink, bold: true, margin: new Thickness(2, 0, 0, 18)));
+            if (index == 1 || index == 3)
+            {
+                _preview ??= new SettingsPreviewDock(_dock, _skin);
+                _page.Children.Add(_preview.BuildStrip());
+            }
 
             switch (index)
             {
@@ -803,7 +810,7 @@ public sealed partial class SettingsWindow : Window
         if (_renderCoalesce == null)
         {
             _renderCoalesce = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(60) };
-            _renderCoalesce.Tick += (_, _) => { _renderCoalesce.Stop(); _dock.RenderDock(); };
+            _renderCoalesce.Tick += (_, _) => { _renderCoalesce.Stop(); _dock.RenderDock(); _preview?.Refresh(); };
         }
         _renderCoalesce.Stop();
         _renderCoalesce.Start();

@@ -82,6 +82,17 @@ try {
     Confirm-Setting ($null -ne $repair -and $script:updates -eq 0) 'Stale path offers repair without changing startup'
     Invoke-SettingClick $repair
     Confirm-Setting ($script:updates -eq 1 -and $dock.Settings.AutoStart) 'Explicit repair updates the simulated entry once'
+    # 方案B 调音台预览：播放按钮在位、新消息角标可开可关
+    $editor.GetType().GetMethod('ShowAnimationPage',$flags).Invoke($editor,@())
+    $page = $editor.GetType().GetField('_page',$flags).GetValue($editor)
+    $play = Find-Control $page 'PreviewPlayMotion'
+    Confirm-Setting ($null -ne $play) 'Preview play button present on animation page'
+    $msg = Find-Control $page 'PreviewMsgDemo'
+    Invoke-SettingClick $msg
+    $badge = Find-Control $page 'PreviewMsgBadge'
+    Confirm-Setting ($null -ne $badge -and $badge.Visibility -eq 'Visible') 'Message demo shows unread badge'
+    Invoke-SettingClick $msg
+    Confirm-Setting ($badge.Visibility -eq 'Collapsed') 'Second click clears message demo'
 } finally {
     if ($editor) { $editor.Close() }
     if ($dock) { $dock.Close() }
