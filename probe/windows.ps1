@@ -128,8 +128,19 @@ public class Demo {
     Wait-Frames 200
     Confirm-Behavior ($isMinimized.Invoke($null,@($handle.GetValue($original[0]))) -and $isMinimized.Invoke($null,@($handle.GetValue($original[1])))) 'Click on foreground multiwindow app minimizes all its windows'
     $type.GetMethod('OpenApp',$flags).Invoke($dock,@($item.PSObject.BaseObject,$tile.PSObject.BaseObject,$false))
-    Wait-Frames 220
-    Confirm-Behavior ($foreground.GetValue($null) -eq $lastHandle -and !$isMinimized.Invoke($null,@($lastHandle))) 'Clicking minimized multiwindow app restores the recently used window'
+    Wait-Frames 260
+    Confirm-Behavior ($foreground.GetValue($null) -eq $lastHandle -and !$isMinimized.Invoke($null,@($handle.GetValue($original[0]))) -and !$isMinimized.Invoke($null,@($handle.GetValue($original[1])))) 'Clicking minimized multiwindow app symmetrically restores both windows with recently used window active'
+    $isZoomed=$asm.GetType('TuckDock.Services.NativeMethods').GetMethod('IsZoomed',$static)
+    $null=$sampleType.GetMethod('ShowWindowAsync',$static).Invoke($null,@($handle.GetValue($original[1]),[int]3))
+    $null=$sampleType.GetMethod('ShowWindowAsync',$static).Invoke($null,@($handle.GetValue($original[0]),[int]3))
+    Wait-Frames 240
+    Confirm-Behavior ($isZoomed.Invoke($null,@($handle.GetValue($original[0]))) -and $isZoomed.Invoke($null,@($handle.GetValue($original[1])))) 'Both sample windows are maximized before batch minimize'
+    $type.GetMethod('OpenApp',$flags).Invoke($dock,@($item.PSObject.BaseObject,$tile.PSObject.BaseObject,$false))
+    Wait-Frames 240
+    Confirm-Behavior ($isMinimized.Invoke($null,@($handle.GetValue($original[0]))) -and $isMinimized.Invoke($null,@($handle.GetValue($original[1])))) 'Batch minimize minimizes both maximized windows'
+    $type.GetMethod('OpenApp',$flags).Invoke($dock,@($item.PSObject.BaseObject,$tile.PSObject.BaseObject,$false))
+    Wait-Frames 300
+    Confirm-Behavior (!$isMinimized.Invoke($null,@($handle.GetValue($original[0]))) -and !$isMinimized.Invoke($null,@($handle.GetValue($original[1]))) -and $isZoomed.Invoke($null,@($handle.GetValue($original[0]))) -and $isZoomed.Invoke($null,@($handle.GetValue($original[1])))) 'Re-clicking restores BOTH windows while preserving maximized state'
     $dock.Settings.GetType().GetProperty('ListOnly',$flags).SetValue($dock.Settings,$true)
     $tile.RaiseEvent($enter)
     Wait-Frames 560

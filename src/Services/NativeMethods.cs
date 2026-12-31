@@ -12,7 +12,11 @@ namespace TuckDock.Services;
 internal static class NativeMethods
 {
     internal const int SW_HIDE = 0;
+    internal const int SW_SHOWMAXIMIZED = 3;
     internal const int SW_SHOW = 5;
+    internal const int SW_MINIMIZE = 6;
+    internal const int SW_RESTORE = 9;
+    internal const int WPF_RESTORETOMAXIMIZED = 0x0002;
     internal const int GWL_STYLE = -16;
     internal const int GWL_EXSTYLE = -20;
     internal const int WS_VISIBLE = 0x10000000;
@@ -29,6 +33,23 @@ internal static class NativeMethods
     internal const int TokenIntegrityLevel = 25;
 
     internal delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct POINT
+    {
+        public int X, Y;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct WINDOWPLACEMENT
+    {
+        public int Length;
+        public int Flags;
+        public int ShowCmd;
+        public POINT MinPosition;
+        public POINT MaxPosition;
+        public AreaRect NormalPosition;
+    }
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     internal struct SHFILEINFO
@@ -80,6 +101,9 @@ internal static class NativeMethods
 
     [DllImport("user32.dll")]
     internal static extern bool IsIconic(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    internal static extern bool GetWindowPlacement(IntPtr hWnd, ref WINDOWPLACEMENT lpwndpl);
 
     [DllImport("user32.dll")]
     internal static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);

@@ -44,6 +44,12 @@ internal static class WindowSyncPolicy
     internal const uint EventObjectShow = 0x8002;
     internal const uint EventObjectHide = 0x8003;
 
+    /// <summary>根据 WINDOWPLACEMENT.Flags 选择还原命令：原本最大化则直接 SW_SHOWMAXIMIZED，避免还原变窗口模式。</summary>
+    internal static int RestoreShowCommand(int placementFlags) =>
+        (placementFlags & NativeMethods.WPF_RESTORETOMAXIMIZED) != 0
+            ? NativeMethods.SW_SHOWMAXIMIZED
+            : NativeMethods.SW_RESTORE;
+
     internal static bool ShouldNotifyWindowEvent(
         uint kind, IntPtr window, int obj, int child, bool isChildOrOwned, bool isToolWindow)
     {
@@ -165,4 +171,52 @@ internal static class FlashAlertPolicy
     internal static bool ShouldKeepPeekAlive(
         long nowMs, long peekUntilMs, bool fullScreen, bool manualCollapsed, bool hasFlashing) =>
         peekUntilMs > 0 && nowMs < peekUntilMs && !fullScreen && !manualCollapsed && hasFlashing;
+}
+
+/// <summary>
+/// 记录通过 Dock 一键最小化共同收起的多窗口批次（不含原本就手动最小化的窗口），
+/// 以便再次点击同一应用图标时对称还原整批窗口，并把原前台窗口置顶激活。
+/// </summary>
+internal sealed class MinimizedBatchTracker
+{
+    private sealed class Batch(List<IntPtr> handles, IntPtr primary)
+    {
+        internal readonly List<IntPtr> Handles = handles;
+        internal readonly IntPtr Primary = primary;
+    }
+
+    private readonly Dictionary<string, Batch> _batches = new(StringComparer.OrdinalIgnoreCase);
+
+    internal void Record(string appKey, IEnumerable<IntPtr> minimizedHandles, IntPtr primaryHandle)
+    {
+        if (string.IsNullOrWhiteSpace(appKey)) return;
+        var list = minimizedHandles.Where(h => h != IntPtr.Zero).Distinct().ToList();
+        if (list.Count < 2) { _batches.Remove(appKey); return; }
+        IntPtr primary = list.Contains(primaryHandle) ? primaryHandle : list[list.Count - 1];
+        _batches[appKey] = new Batch(list, primary);
+    }
+
+    internal (List<IntPtr> OrderedHandles, IntPtr Primary)? ConsumeForRestore(
+        string appKey, IReadOnlyList<(IntPtr Handle, bool IsMinimized)> currentWindows, IntPtr preferredPrimary = default)
+    {
+        if (string.IsNullOrWhiteSpace(appKey) || !_batches.TryGetValue(appKey, out var batch))
+            return null;
+        _batches.Remove(appKey);
+        if (currentWindows.Count < 2 || currentWindows.Any(w => !w.IsMinimized))
+            return null;
+        var liveSet = new HashSet<IntPtr>(currentWindows.Select(w => w.Handle));
+        var alive = batch.Handles.Where(liveSet.Contains).ToList();
+        if (alive.Count < 2) return null;
+        IntPtr primary = preferredPrimary != IntPtr.Zero && alive.Contains(preferredPrimary)
+            ? preferredPrimary
+            : (alive.Contains(batch.Primary) ? batch.Primary : alive[alive.Count - 1]);
+        var ordered = alive.Where(h => h != primary).ToList();
+        ordered.Add(primary);
+        return (ordered, primary);
+    }
+
+    internal void Clear(string appKey)
+    {
+        if (!string.IsNullOrWhiteSpace(appKey)) _batches.Remove(appKey);
+    }
 }

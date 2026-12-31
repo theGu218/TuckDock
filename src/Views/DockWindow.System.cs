@@ -1229,6 +1229,7 @@ public partial class DockWindow
     }
 
     private readonly LaunchCoordinator _launch = new();
+    private readonly MinimizedBatchTracker _minimizedBatches = new();
     private readonly System.Diagnostics.Stopwatch _launchTime = System.Diagnostics.Stopwatch.StartNew();
     private ToolTip? _feedback;
 
@@ -1251,7 +1252,7 @@ public partial class DockWindow
             if (_feedback != null) _feedback.IsOpen = false;
             var fg = AppWindow.Foreground;
             // 只有存在属于本应用且未最小化的前台窗口时才一键收起；
-            // 若窗口都已最小化（即使系统仍把最小化窗留在 Foreground），再次点击应恢复最近使用的窗口。
+            // 若窗口都已最小化（即使系统仍把最小化窗留在 Foreground），再次点击应还原。
             bool fgActive = windows.Any(w => w.Handle == fg && !w.IsMinimized);
             var history = _foreground?.History ?? new WindowHistory();
             var flashingWin = !fgActive ? windows.FirstOrDefault(w => _flash.Contains(w.Handle)) : null;
@@ -1260,12 +1261,38 @@ public partial class DockWindow
                 : history.Choose(windows.Select(w => w.Handle).ToArray(), fgActive ? fg : IntPtr.Zero);
             if (next == IntPtr.Zero)
             {
-                MinimizeWindows(windows, item.Name, tile, fg);
+                MinimizeWindows(windows, path, item.Name, tile, fg);
             }
-            else if (ActivateWindow(windows.First(w => w.Handle == next), item.Name, tile, toggle: false) != ActivateResult.ElevatedBlocked
-                && _flash.ClearMatching(path))
+            else
             {
-                RefreshFlashVisuals();
+                var snapshot = windows.Select(w => (w.Handle, w.IsMinimized)).ToList();
+                var batch = !fgActive
+                    ? _minimizedBatches.ConsumeForRestore(path, snapshot, flashingWin?.Handle ?? IntPtr.Zero)
+                    : null;
+                if (batch is { } b)
+                {
+                    var byHandle = windows.ToDictionary(w => w.Handle);
+                    foreach (var h in b.OrderedHandles)
+                    {
+                        if (h != b.Primary && byHandle.TryGetValue(h, out var bgWin))
+                            bgWin.RestoreOnly();
+                    }
+                    if (byHandle.TryGetValue(b.Primary, out var primaryWin)
+                        && ActivateWindow(primaryWin, item.Name, tile, toggle: false) != ActivateResult.ElevatedBlocked
+                        && _flash.ClearMatching(path))
+                    {
+                        RefreshFlashVisuals();
+                    }
+                }
+                else
+                {
+                    _minimizedBatches.Clear(path);
+                    if (ActivateWindow(windows.First(w => w.Handle == next), item.Name, tile, toggle: false) != ActivateResult.ElevatedBlocked
+                        && _flash.ClearMatching(path))
+                    {
+                        RefreshFlashVisuals();
+                    }
+                }
             }
             return;
         }
@@ -1343,19 +1370,26 @@ public partial class DockWindow
         }
     }
 
-    private void MinimizeWindows(List<AppWindow> windows, string name, Border tile, IntPtr foreground)
+    private void MinimizeWindows(List<AppWindow> windows, string appKey, string name, Border tile, IntPtr foreground)
     {
         ClosePreview();
         int minimized = 0, blocked = 0;
         bool clearedFlash = false;
+        var minimizedHandles = new List<IntPtr>();
         // 先最小化后台窗口、最后最小化当前前台窗口，避免前台窗收起瞬间把焦点让给同应用后台窗而污染最近使用历史。
         foreach (var win in windows.OrderBy(w => w.Handle == foreground ? 1 : 0))
         {
             if (win.IsMinimized) continue;
             var r = win.Minimize();
-            if (r == ActivateResult.Minimized) { minimized++; clearedFlash |= _flash.ClearHandle(win.Handle); }
+            if (r == ActivateResult.Minimized)
+            {
+                minimized++;
+                minimizedHandles.Add(win.Handle);
+                clearedFlash |= _flash.ClearHandle(win.Handle);
+            }
             else if (r == ActivateResult.ElevatedBlocked) blocked++;
         }
+        _minimizedBatches.Record(appKey, minimizedHandles, foreground);
         if (clearedFlash) RefreshFlashVisuals();
         if (foreground != IntPtr.Zero) _foreground?.History.Visit(foreground);
         if (blocked > 0 && minimized == 0 && IsVisible)

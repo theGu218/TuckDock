@@ -961,6 +961,7 @@ internal static class TestRunner
         Run("v1.4.3 VersionedLauncher_SameNameMatching", VersionedLauncherSameNameMatching);
         Run("v1.4.3 FlashTracker_MarkMatchAndClear", FlashTrackerMarkMatchAndClear);
         Run("v1.4.3 MessageAlert_SettingsAndPolicy", MessageAlertSettingsAndPolicy);
+        Run("v1.5.0 MultiWindow_RestoreMaximizeAndBatch", MultiWindowRestoreMaximizeAndBatch);
         Run("v1.5.0 AccentMath_ReadableLiftAndLightPass", AccentMathReadableLiftAndLightPass);
         Run("v1.5.0 AccentMath_HexRgbAndLuminance", AccentMathHexRgbAndLuminance);
 
@@ -2867,5 +2868,47 @@ internal static class TestRunner
         avoid.Expire(2600, 1500);
         Assert(!avoid.Show(2600, expanded: true, edge: false, over: false, busy: false, shouldHide: true, fullScreen: false, delay: 1500),
             "探头到期调用 Expire 后应立即进入收起，不再叠加额外 IdleMs");
+    }
+
+    private static void MultiWindowRestoreMaximizeAndBatch()
+    {
+        // 1. 最大化窗口还原命令判定
+        Assert(WindowSyncPolicy.RestoreShowCommand(NativeMethods.WPF_RESTORETOMAXIMIZED) == NativeMethods.SW_SHOWMAXIMIZED,
+            "带 WPF_RESTORETOMAXIMIZED 标志的最小化窗应返回 SW_SHOWMAXIMIZED(3)，避免还原退化为窗口模式");
+        Assert(WindowSyncPolicy.RestoreShowCommand(0) == NativeMethods.SW_RESTORE,
+            "普通最小化窗应返回 SW_RESTORE(9)");
+
+        // 2. 多窗口对称一键收起/还原批次追踪
+        var tracker = new MinimizedBatchTracker();
+        var hA = new IntPtr(0x1001);
+        var hB = new IntPtr(0x1002);
+        var hC = new IntPtr(0x1003);
+        const string chrome = @"C:\Program Files\Google\Chrome\Application\chrome.exe";
+
+        // A、B 原本可见被一起最小化（B 是前台），C 原本就手动最小化未入批
+        tracker.Record(chrome, new[] { hA, hB }, hB);
+        var consumed = tracker.ConsumeForRestore(chrome, new[] { (hA, true), (hB, true), (hC, true) });
+        Assert(consumed != null && consumed.Value.OrderedHandles.Count == 2
+            && consumed.Value.OrderedHandles[0] == hA && consumed.Value.OrderedHandles[1] == hB
+            && consumed.Value.Primary == hB,
+            "再次点击应仅对称还原刚收起的 A 与 B（不含原本就最小化的 C），且把原前台 B 排最后置顶");
+        Assert(tracker.ConsumeForRestore(chrome, new[] { (hA, true), (hB, true) }) == null,
+            "批次消费一次后不应重复触发");
+
+        // 中途若有闪烁窗口，优先把闪烁窗口排在主位置顶，同时还原整批
+        tracker.Record(chrome, new[] { hA, hB }, hB);
+        var flashBatch = tracker.ConsumeForRestore(chrome, new[] { (hA, true), (hB, true) }, preferredPrimary: hA);
+        Assert(flashBatch != null && flashBatch.Value.Primary == hA && flashBatch.Value.OrderedHandles.Last() == hA,
+            "有闪烁窗时应把闪烁窗置顶且不丢失同批另一窗口");
+
+        // 若中途用户已手动还原其中一个窗口，则不触发批量还原
+        tracker.Record(chrome, new[] { hA, hB }, hB);
+        Assert(tracker.ConsumeForRestore(chrome, new[] { (hA, false), (hB, true) }) == null,
+            "已有未最小化窗口时不应触发批量还原");
+
+        // 批次中只剩 1 个存活窗口时回退单窗激活
+        tracker.Record(chrome, new[] { hA, hB }, hB);
+        Assert(tracker.ConsumeForRestore(chrome, new[] { (hB, true) }) == null,
+            "批次内只剩单个存活窗时回退常规激活");
     }
 }

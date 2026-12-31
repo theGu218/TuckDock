@@ -372,26 +372,51 @@ internal sealed class AppWindow
 
     internal bool IsMinimized => Live && IsIconic(Handle);
 
+    private int RestoreCommand()
+    {
+        var wp = new WINDOWPLACEMENT { Length = Marshal.SizeOf<WINDOWPLACEMENT>() };
+        return GetWindowPlacement(Handle, ref wp)
+            ? WindowSyncPolicy.RestoreShowCommand(wp.Flags)
+            : SW_RESTORE;
+    }
+
     internal ActivateResult Minimize()
     {
         if (!Live) return ActivateResult.Closed;
         if (IsIconic(Handle)) return ActivateResult.Minimized;
         bool elevated = IsHigherIntegrity();
-        ShowWindowAsync(Handle, 6);
+        ShowWindowAsync(Handle, SW_MINIMIZE);
         return elevated ? ActivateResult.ElevatedBlocked : ActivateResult.Minimized;
+    }
+
+    /// <summary>还原最小化窗口并保留原本最大化/普通形态，用于多窗口对称批量还原时的背景窗口。</summary>
+    internal ActivateResult RestoreOnly()
+    {
+        if (!Live) return ActivateResult.Closed;
+        if (!IsIconic(Handle)) return ActivateResult.Activated;
+        bool elevated = IsHigherIntegrity();
+        ShowWindowAsync(Handle, RestoreCommand());
+        return elevated ? ActivateResult.ElevatedBlocked : ActivateResult.Activated;
     }
 
     internal ActivateResult Activate(bool toggle = true)
     {
         if (!Live) return ActivateResult.Closed;
         bool elevated = IsHigherIntegrity();
-        if (GetForegroundWindow() == Handle && !IsIconic(Handle))
+        bool iconic = IsIconic(Handle);
+        if (GetForegroundWindow() == Handle && !iconic)
             return toggle ? Minimize() : ActivateResult.Activated;
-        if (IsIconic(Handle)) ShowWindowAsync(Handle, 9);
+        int restoreCmd = iconic ? RestoreCommand() : 0;
+        if (iconic) ShowWindowAsync(Handle, restoreCmd);
         bool ok = SetForegroundWindow(Handle);
-        if (!ok || GetForegroundWindow() != Handle || IsIconic(Handle))
-            SwitchToThisWindow(Handle, true);
-        if (elevated && (GetForegroundWindow() != Handle || IsIconic(Handle)))
+        // ShowWindowAsync 异步还原尚未落地时 IsIconic 仍短暂为 true：
+        // 若再补调 SwitchToThisWindow，系统会收到二次还原把最大化窗口打回窗口模式。
+        if (!ok || GetForegroundWindow() != Handle)
+        {
+            if (!iconic || restoreCmd != SW_SHOWMAXIMIZED)
+                SwitchToThisWindow(Handle, true);
+        }
+        if (elevated && (GetForegroundWindow() != Handle || (!iconic && IsIconic(Handle))))
             return ActivateResult.ElevatedBlocked;
         return ActivateResult.Activated;
     }
