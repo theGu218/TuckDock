@@ -63,11 +63,14 @@ internal static class ShellActions
     internal static void Glass(Window window, AppSettings settings) =>
         Glass(window, settings, settings.Alpha, settings.Glass);
 
-    internal static void Glass(Window window, AppSettings settings, int effectiveAlpha, bool effectiveGlass)
+    internal static void Glass(Window window, AppSettings settings, int effectiveAlpha, bool effectiveGlass) =>
+        Glass(window, settings.Radius, effectiveAlpha, effectiveGlass);
+
+    internal static void Glass(Window window, int radiusDip, int effectiveAlpha, bool effectiveGlass)
     {
         if (PresentationSource.FromVisual(window)?.CompositionTarget is not { } target || window.ActualWidth == 0) return;
         double dpi = target.TransformToDevice.M11;
-        int diameter = (int)(settings.Radius * 2 * dpi);
+        int diameter = (int)(radiusDip * 2 * dpi);
         var blur = new Blur { Flags = 1 };
         if (effectiveGlass && effectiveAlpha > 0)
         {

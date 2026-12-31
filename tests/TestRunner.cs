@@ -961,10 +961,30 @@ internal static class TestRunner
         Run("v1.4.3 VersionedLauncher_SameNameMatching", VersionedLauncherSameNameMatching);
         Run("v1.4.3 FlashTracker_MarkMatchAndClear", FlashTrackerMarkMatchAndClear);
         Run("v1.4.3 MessageAlert_SettingsAndPolicy", MessageAlertSettingsAndPolicy);
+        Run("v1.5.0 AccentMath_ReadableLiftAndLightPass", AccentMathReadableLiftAndLightPass);
+        Run("v1.5.0 AccentMath_HexRgbAndLuminance", AccentMathHexRgbAndLuminance);
 
         Console.WriteLine();
         Console.WriteLine($"PASSED: {_passed}  FAILED: {_failed}");
         return _failed == 0 ? 0 : 1;
+    }
+
+    private static void AccentMathReadableLiftAndLightPass()
+    {
+        const string dark = "#213047";
+        string lifted = AccentMath.ReadableAccent(dark);
+        Assert(lifted != dark, "深色强调色应提亮");
+        Assert(AccentMath.Luminance(lifted) >= 120, "提亮后应达到可读亮度");
+        Assert(AccentMath.ReadableAccent("#E3EFFF") == "#E3EFFF", "浅色强调色原样保留");
+        Assert(AccentMath.ReadableAccent("#A5E9DD") == "#A5E9DD", "浅绿强调色原样保留");
+    }
+
+    private static void AccentMathHexRgbAndLuminance()
+    {
+        var (r, g, b) = AccentMath.HexRgb("#FF8000");
+        Assert(r == 255 && g == 128 && b == 0, "hex 解析正确");
+        Assert(Math.Abs(AccentMath.Luminance("#FFFFFF") - 255) < 0.01, "白色亮度 255");
+        Assert(Math.Abs(AccentMath.Luminance("#000000")) < 0.01, "黑色亮度 0");
     }
 
     private static void Run(string name, Action test)

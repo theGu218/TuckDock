@@ -48,6 +48,7 @@
     <Compile Include="..\src\Services\DesktopDeleteGuard.cs" />
     <Compile Include="..\src\Services\CollectedShortcutMap.cs" />
     <Compile Include="..\src\Services\AppSettings.cs" />
+    <Compile Include="..\src\Services\AccentMath.cs" />
     <Compile Include="..\src\Services\AutoStartService.cs" />
     <Compile Include="..\src\Models\DockItem.cs" Link="Shared\DockItem.cs" />
     <Compile Include="..\src\Services\LogService.cs" Link="Shared\LogService.cs" />
