@@ -1,13 +1,15 @@
 # 验证记录
 
-## 2026-12-31 · 设置窗玻璃同源改造（方案B + 竖Dock）· 本地提交，未推送
+## 2026-12-31 · v1.5.0 正式版验证（玻璃同源设置窗与调音台预览 + 最大化窗口对称还原 + 主栏跟手左右拖动）
 
-> 按用户要求本轮**只留本地**：不 push、不打 tag、不发 Release；CI 顺延到决定推送时验证。以下证据为本地隔离目录（`%TEMP%\TuckDock-dev-check`）实测。
-
-- **块1 视觉基座**：提交 `51bbeb1`。增量双 Skin + 静态门面保签名，应用中心零波及；集成态验证见块3 条目（BUILD OK / 单测 148/148 / 探针全绿）。
-- **块2 窗壳与内容层**：提交 `884e5c9`。本地实测：BUILD OK；单测 `PASSED: 148  FAILED: 0`；`probe/settings.ps1` 10/10、`probe/settings-modal.ps1` 15/15（MODAL OK）、`probe/catalog.ps1` 25/25、`probe/keyclick.ps1` OK、`probe/preview.ps1` **95/95**（桌面页一屏断言改为反射 `_body` 取滚动容器，适配新窗壳）；`verify.ps1` 自渲染截图目视核对玻璃窗壳/竖Dock/发丝分组行/自绘下拉。
-- **块3 调音台预览（计划块5+6 合并）**：提交 `417bc3f`。合并原因：预览静态与动效/消息同处 `SettingsPreviewDock.cs` 单文件，拆提交会产生不可编译中间态。本地实测：BUILD OK；单测 148/148；`probe/settings.ps1` **13/13**（新增预览播放/角标开关断言）、modal 15/15、catalog 25/25、keyclick OK、preview 95/95；`verify.ps1` 六张自渲染截图目视核对（`docs/dock-window.*.png`）。
-- **汇总与发布状态**：3 笔代码提交 `51bbeb1` / `884e5c9` / `417bc3f` + 3 笔文档提交，**全部仅本地**：未 push、未 tag、未 Release、未 bump 版本（待 antigravity 功能修复后统一决定）。CI 顺延到推送后验证；实机手感待用户确认。
+- **设置窗视觉与调音台预览（3 笔代码原子提交）**：`51bbeb1`（视觉基座 + `AccentMath` 单测）、`884e5c9`（玻璃窗壳 + 竖 Dock 导航 + 无卡片盒分组行）、`417bc3f`（外观/动画页实时迷你 Dock 调音台预览 `SettingsPreviewDock` + `probe/settings.ps1` 10 → 13 项断言 + 6 张渲染图目视核对）。
+- **最大化还原与多窗口对称一键收放**：提交 `4f5f84c`
+  - 单元测试 `149/149`（新增 `v1.5.0 MultiWindow_RestoreMaximizeAndBatch`，校验 `WPF_RESTORETOMAXIMIZED → SW_SHOWMAXIMIZED` 及多窗批次对称还原）；
+  - 真实窗口探针 `probe/windows.ps1` **20/20 PASS**（新增双最大化窗口一键收起后再次点击同时还原且均保持 `IsZoomed == true` 实测断言）。
+- **主栏图标跟手左右拖动与运行区可拖动固定**：提交 `22bd67b`
+  - 单元测试：**`PASSED: 150  FAILED: 0`**（新增 `v1.5.0 DockDrag_SlotMathAndReorder`）；
+  - 专项实时拖动探针 `drag-e2e` **8/8 PASS**（固定区跟手重排、`Esc` 取消复原、运行区重排持久化、运行区左拖进固定区按精确插入位直接固定）；
+  - 全套 UI 与系统回归探针全绿：`probe/preview.ps1` **95/95**、`probe/windows.ps1` **20/20**、`probe/flash-e2e` **19/19**、`probe/settings-modal.ps1` **15/15**、`probe/settings.ps1` **13/13**、`probe/catalog.ps1` **25/25**、`probe/launch.ps1` **4/4**、`probe/keyclick.ps1` **4/4**。
 
 ## 2026-12-30 · v1.4.3 正式版验证（点击一键最小化、版本化启动器归并、新消息强提醒与隐藏态探头/底边呼吸光条）
 

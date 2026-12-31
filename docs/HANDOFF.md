@@ -1,7 +1,7 @@
 # TuckDock 项目交接文档
 
-> **交接日期**：2026-12-30  
-> **当前正式版**：**`v1.4.3`**（原子提交 `c798be3`、`c659613`、`13e7459`、`1322445`，Tag `v1.4.3`，全线 CI 绿灯）  
+> **交接日期**：2026-12-31  
+> **当前正式版**：**`v1.5.0`**（含设置窗玻璃同源改造与调音台预览 `51bbeb1` / `884e5c9` / `417bc3f`，以及最大化对称还原与跟手左右拖动 `4f5f84c` / `22bd67b`，Tag `v1.5.0`）  
 > **技术栈**：C# 12 / WPF / `.NET Framework 4.8`（零第三方运行时依赖，AnyCPU / `Prefer32Bit=false`）  
 > **仓库目录**：`D:\deepseek_harness\desktop\tuckdock`（分支 `main`，远端 [theGu218/TuckDock](https://github.com/theGu218/TuckDock)）
 
@@ -22,7 +22,7 @@
 
 ---
 
-## 二、版本演进与当前全部核心能力（`v1.0.0` → `v1.4.3`）
+## 二、版本演进与当前全部核心能力（`v1.0.0` → `v1.5.0`）
 
 | 版本 | 核心交付内容 | 关键提交 |
 | --- | --- | --- |
@@ -38,6 +38,7 @@
 | **`v1.4.1`** | 修复 `DockPanel.SlotFactor` 未带 `AffectsParentMeasure/Arrange` 导致新开图标重叠挤压与右缘裁切的问题，加固入场并发防打断与隐藏收尾；临时运行区改为按首次开启顺序稳定排列、新开应用追加最右 | `4560ac5`、`2a9ecbd` |
 | **`v1.4.2`** | 核心代码轻量化精简（功能 100% 不变）：统一跨文件 Win32 声明与系统工具至 `NativeMethods.cs`；删除 5 个零调用死方法并合并 7 个超碎小文件（`src/` 67 → 61 文件，净减 873 行）；`AppSettings` 配置读写表驱动化；`SettingsTheme` 共用冻结画刷与控件工厂精简应用中心与设置页 UI 样板 | `aa35e8c` → `b1168b2` |
 | **`v1.4.3`** | 单/多窗口点击一键最小化（冷却缩至 180ms + 多窗一键收起与恢复最近窗口）及同目录版本化启动器同名归并（微信 4.x 等）；接入 `RegisterShellHookWindow`（`HSHELL_FLASH`）实现零轮询新消息提醒（橙红发光圆角底板 + 右上角红橙未读角标 + 2 连轻跳，文件夹与 `+N` 同步）；新增隐藏态 2.6 秒自动探头 + 底边鼠标穿透呼吸光条（`EdgeAlertWindow`，全屏自动静默）及设置页三项独立开关 | `c798be3` → `1322445` |
+| **`v1.5.0`** | 全新玻璃同源设置窗口（自绘标题栏玻璃窗壳 + 64px 竖 Dock 导航 + 发丝分组行 + 强调色跟随提亮 `AccentMath`）与外观/动画页顶部实时迷你 Dock 调音台预览（`SettingsPreviewDock`）；修复最大化窗口一键最小化后还原退化为窗口模式并支持多窗口对称一键还原（`MinimizedBatchTracker` + `GetWindowPlacement`）；主栏固定图标与运行中图标支持跟手浮起左右拖动、邻居实时让位排序与运行区左拖直固定（`DockDragMath` + `LiveDragState`），并修复外拖落入 8px 缝隙甩尾 | `51bbeb1` → `22bd67b` |
 
 ---
 
@@ -73,11 +74,11 @@
 ## 五、常用本地构建、测试与发版命令
 
 ```powershell
-# 1) 隔离 Medium 完整性目录编译 + 146 项单元测试
+# 1) 隔离 Medium 完整性目录编译 + 150 项单元测试
 $tmp = Join-Path $env:TEMP 'TuckDock-dev-check'
 $env:TUCKDOCK_OUTPUT = $tmp
 powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
-powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\run-tests.ps1   # 当前基准：PASSED: 148  FAILED: 0
+powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\run-tests.ps1   # 当前基准：PASSED: 150  FAILED: 0
 
 # 2) 核心窗口 UI 探针（不碰用户真实桌面与配置）
 $exe = Join-Path $tmp 'TuckDock.exe'
@@ -95,8 +96,6 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\publish.ps1
 ```
 
 > 涉及真实桌面与任务栏的 `probe/shell.ps1`、`probe/visibility.ps1` 仅在用户主动退出 TuckDock 且桌面与任务栏均可见时手动执行。
-
-> **2026-12-31 本地状态**：设置窗玻璃同源改造（方案B + 竖Dock + 调音台预览）已落地，3 笔代码提交 `51bbeb1` / `884e5c9` / `417bc3f` **仅本地**——未 push、未 tag、未 Release、未 bump 版本；单测基准 148、settings 探针 13 项。待 antigravity 修完功能后统一推送并补 CI 验证。
 
 ---
 
