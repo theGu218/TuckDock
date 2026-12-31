@@ -5,7 +5,7 @@
 面向 Windows 10 / 11 的轻量化桌面悬浮应用栏（Dock）与独立状态区。  
 基于 WPF / .NET Framework 4.8 构建，**零第三方运行依赖**、绿色安全、可随时一键恢复系统桌面与任务栏。
 
-[![Release](https://img.shields.io/badge/release-v1.5.0-2563EB.svg)](https://github.com/theGu218/TuckDock/releases/tag/v1.5.0)
+[![Release](https://img.shields.io/badge/release-v1.5.1-2563EB.svg)](https://github.com/theGu218/TuckDock/releases/tag/v1.5.1)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%20%2F%2011-0078D4.svg)](#下载与安装)
 [![License](https://img.shields.io/badge/license-MIT-16A34A.svg)](LICENSE)
 
@@ -16,7 +16,7 @@
 ## 核心特性
 
 - **悬浮主栏与跟手左右拖动整理**：拖入快捷方式即可固定，主栏内固定图标与运行中图标均支持跟手浮起左右拖动、邻居实时平滑让位排序（运行中图标往左拖进固定区可直接固定），停在图标正中央合并成文件夹；支持事件驱动秒级响应、局部增量丝滑入退场动效、悬停联动动画、全透明无底板风格与自定义配色。
-- **玻璃同源设置窗口与调音台实时预览**：采用与主栏同源的 DWM 玻璃窗壳与 64px 竖向 Dock 侧栏导航，强调色自动跟随底板配色并提亮保证可读性；外观/动画页顶部内置实时迷你 Dock，支持即时预览底板参数、收放动效与新消息提醒效果。
+- **星河星空设置窗口与调音台实时预览**：采用纯手绘「紫蓝星云」星河不透明实底、高对比纯白文字、顶部整栏可拖自绘标题栏与 64px 竖向 Dock 侧栏导航，任何网页前都锐利清晰；外观/动画页顶部内置实时迷你 Dock，支持即时预览底板参数、收放动效与新消息提醒效果。
 - **智能空间分配与 2×2 叠放**：图标增多时先向左避让状态区、再逐级缩放，放不下时按「前台 > 文件夹 > 运行中 > 最近使用」自动收进末尾的 `2×2` 叠放图标 `+N`。
 - **双页签应用中心**：内置「我的应用」与实时只读的「全部应用（6 大用途类别卡片）」，支持鼠标滚轮上下浏览、自动过滤卸载/文档等杂项、跨源目标去重与全局即时搜索。
 - **灵活下沉、新消息强提醒与单/多窗口实时预览**：支持始终显示、自动隐藏（有窗快收 · 桌面慢收）与智能避让，全屏防误触；后台微信/QQ 等收到新消息时图标亮起橙红发光底板、右上角未读角标并轻跳提示，隐藏态支持自动探头与底边鼠标穿透呼吸光条（全屏静默，设置可自由开关）；单/多窗口支持一键最小化与对称一键还原（完整保留原本最大化形态）、悬停 DWM 实时缩略图与卡片全屏预览浮层、右键关闭窗口与仅标题列表模式。
@@ -37,13 +37,13 @@
 
 ## 下载与安装
 
-**当前正式版：`v1.5.0`**（Windows 11 已实机验证，兼容 Windows 10；无需安装额外运行时，无需管理员权限）。
+**当前正式版：`v1.5.1`**（Windows 11 已实机验证，兼容 Windows 10；无需安装额外运行时，无需管理员权限）。
 
 | 发行包 | 说明 |
 | --- | --- |
-| [**TuckDock-1.5.0-portable.zip**](https://github.com/theGu218/TuckDock/releases/download/v1.5.0/TuckDock-1.5.0-portable.zip) | **免安装便携版**（推荐体验）。解压到固定目录，双击 `TuckDock.exe` 启动 |
-| [**TuckDock-1.5.0-setup.exe**](https://github.com/theGu218/TuckDock/releases/download/v1.5.0/TuckDock-1.5.0-setup.exe) | **标准安装版**。带安装/卸载向导，可按需勾选桌面快捷方式与开机自启 |
-| [**SHA256SUMS.txt**](https://github.com/theGu218/TuckDock/releases/download/v1.5.0/SHA256SUMS.txt) | 校验清单与完整说明见 [v1.5.0 发布页](https://github.com/theGu218/TuckDock/releases/tag/v1.5.0) |
+| [**TuckDock-1.5.1-portable.zip**](https://github.com/theGu218/TuckDock/releases/download/v1.5.1/TuckDock-1.5.1-portable.zip) | **免安装便携版**（推荐体验）。解压到固定目录，双击 `TuckDock.exe` 启动 |
+| [**TuckDock-1.5.1-setup.exe**](https://github.com/theGu218/TuckDock/releases/download/v1.5.1/TuckDock-1.5.1-setup.exe) | **标准安装版**。带安装/卸载向导，可按需勾选桌面快捷方式与开机自启 |
+| [**SHA256SUMS.txt**](https://github.com/theGu218/TuckDock/releases/download/v1.5.1/SHA256SUMS.txt) | 校验清单与完整说明见 [v1.5.1 发布页](https://github.com/theGu218/TuckDock/releases/tag/v1.5.1) |
 
 > **提示**：程序尚未购买商业代码签名证书，首次运行可能触发 Windows SmartScreen 提示，可通过 `SHA256SUMS.txt` 核对文件哈希或自行从源码构建。从旧版升级时，请先正常退出旧版并建议备份数据目录。
 
@@ -57,7 +57,7 @@
 
 ![展开的文件夹与改名入口](docs/dock-window.folder.png)
 
-![玻璃同源竖 Dock 设置窗口与实时迷你 Dock 预览](docs/dock-window.settings.png)
+![紫蓝星云竖 Dock 设置窗口](docs/dock-window.settings.png)
 
 ### 常用操作速查
 
